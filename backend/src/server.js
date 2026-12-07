@@ -4,8 +4,16 @@ import "dotenv/config";
 import { createApp } from "./app.js";
 import { creeazaStoreMariaDB } from "./data/mariadb/store.js";
 import { pool } from "./db.js";
+import { problemaJwtSecret } from "./token.js";
 
 const PORT = Number(process.env.PORT) || 3001;
+
+// Etapa 11: fără secret, token-urile ar putea fi falsificate: serverul refuză să pornească (nu folosește un secret prestabilit)
+const problemaSecret = problemaJwtSecret(process.env.JWT_SECRET);
+if (problemaSecret) {
+  console.error(problemaSecret);
+  process.exit(1);
+}
 
 // Verifică legătura cu baza de date înainte de a primi cereri
 try {

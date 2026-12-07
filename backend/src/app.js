@@ -1,9 +1,13 @@
 // Aplicația Express: middleware-uri, rutele resurselor, 404 și handler-ul central de erori.
 // createApp({ store }) primește depozitul de date: server.js trimite cel din MariaDB (Etapa 10); fără argument,
 // fiecare aplicație (testele) primește unul nou în memorie, pornit din seed.json. `app` (implicit) e una în memorie.
+// Etapa 11: /auth (înregistrare, autentificare, utilizatorul curent); tot ce e sub /comenzi cere un token valid,
+// iar celelalte resurse cer token doar la modificări (în routerele lor).
 import express from "express";
 import cors from "cors";
 import { creeazaStore } from "./data/store.js";
+import { incarcaCont, requireAuth } from "./middleware/auth.js";
+import { routerAuth } from "./routes/auth.js";
 import { routerCategorii } from "./routes/categorii.js";
 import { routerComenzi } from "./routes/comenzi.js";
 import { routerMeniu } from "./routes/meniu.js";
@@ -33,7 +37,8 @@ export function createApp({ store = creeazaStore() } = {}) {
     res.json({ status: "ok" });
   });
 
-  app.use("/comenzi", routerComenzi(store));
+  app.use("/auth", routerAuth(store));
+  app.use("/comenzi", requireAuth, incarcaCont(store), routerComenzi(store));
   app.use("/meniu", routerMeniu(store));
   app.use("/livratori", routerLivratori(store));
   app.use("/recenzii", routerRecenzii(store));

@@ -17,7 +17,7 @@ as `backend/src/data/seed.json` (the former `frontend/db.json`, stages 6–8; st
 | delivered  | `livrata`              | boolean      | toggled from the list, default false             |
 | delivery   | `livrare`              | fixed values | Standard, Express, Pickup (`LIVRARI`)            |
 | category   | `categorie`, `categorie_id` | relation | Pizza, Burgers, Asian; stage 10: table `categorii`, name via JOIN, set by the server |
-| user       | `user_id` (DB only)     | relation     | stage 10: the demo user (id 1); real accounts from stage 11 |
+| user       | `user_id` (DB only)     | relation     | stage 11: the account that placed the order, taken only from the login token |
 | restaurant | `restaurant`           | text         | extra field, where the order comes from          |
 | price      | `pret`                 | number / null | in lei, positive; `null` only for a special order (price set by the restaurant) |
 | special    | `speciala`             | boolean      | optional, stage 7: true for orders from the "Comandă specială" form |
@@ -37,7 +37,7 @@ Needs Docker Desktop (running) for the database. Once, from the repository root:
 
 ```
 cp .env.example .env                   # then change the passwords in .env
-cp backend/.env.example backend/.env   # same DB_USER / DB_PASSWORD / DB_NAME / DB_PORT as in .env
+cp backend/.env.example backend/.env   # same DB_USER / DB_PASSWORD / DB_NAME / DB_PORT as in .env; set your own JWT_SECRET
 docker compose up -d                   # MariaDB on port 3306; "docker compose ps" shows when it is healthy
 ```
 
@@ -59,16 +59,98 @@ npm install
 npm run dev
 ```
 
-Then open the address printed in terminal 2 (pages: `/`, `/restaurante/sushi-kyo`, `/cos`, `/favorite`, `/comenzi/1`, `/despre`). Without the backend the page shows an error
+Then open the address printed in terminal 2 (pages: `/`, `/restaurante/sushi-kyo`, `/cos`, `/favorite`, `/login`, `/register`,
+and after login `/comenzi/1`, `/cont`, `/restaurant`, `/livrator`, `/admin`, `/despre`). Without the backend the page shows an error
 with a "Încearcă din nou" button. `npm test` runs the unit tests in each folder (no server needed: the backend
 tests start the app on a free port themselves). `npm run dev` restarts the backend when a file changes
 (`node --watch`); `npm start` runs it without watching. The data stays in MariaDB between restarts;
 `docker compose down -v` followed by `docker compose up -d` resets it to the seed data.
 
 Backend settings (`backend/.env`, read with `dotenv`; see `backend/.env.example`): `PORT` (default 3001),
-`CORS_ORIGIN` (default `http://localhost:5173`) and the database connection `DB_HOST`, `DB_PORT`, `DB_USER`,
-`DB_PASSWORD`, `DB_NAME`. The server checks the connection (`SELECT 1`) before listening and stops with a clear
-message if MariaDB is not reachable.
+`CORS_ORIGIN` (default `http://localhost:5173`), the database connection `DB_HOST`, `DB_PORT`, `DB_USER`,
+`DB_PASSWORD`, `DB_NAME`, and (stage 11) `JWT_SECRET` (at least 32 random characters) and `JWT_EXPIRES_IN` (default `2h`).
+The server refuses to start without a valid `JWT_SECRET`, checks the connection (`SELECT 1`) before listening and stops
+with a clear message if MariaDB is not reachable.
+
+## Stage 11: authentication
+
+Register and login with hashed passwords and JWT. Every order belongs to a user, and the user id always comes from the
+token, never from the request body or the query string. Two users see completely separate lists; another user's order
+answers 404 on read, update and delete, so its existence is not even confirmed.
+
+Demo accounts (password `parola123` for all; reset with `docker compose down -v` + `docker compose up -d`):
+
+| Email | Role | Sees |
+| ----- | ---- | ---- |
+| `ana@savoro.local` | client | her orders 1–3 |
+| `bogdan@savoro.local` | client | his orders 4–6 |
+| `restaurant@savoro.local` | restaurant (Pizzeria Napoli) | the orders of Pizzeria Napoli, its menu and profile |
+| `livrator@savoro.local` | livrator (Andrei, courier 1) | his deliveries + delivery orders still waiting for a courier |
+| `admin@savoro.local` | admin | everything |
+
+A new account (`POST /auth/register`) is always a client; a `rol` sent in the body is ignored.
+
+```
+backend/src/routes/auth.js        POST /auth/register (201 { token, user }, 409 email taken), POST /auth/login
+                                  (401, the same message for a wrong password and an unknown email), GET /auth/me
+backend/src/middleware/auth.js    requireAuth (Bearer token -> req.user = { id, email, rol }), incarcaCont (req.cont with
+                                  the restaurant / courier link), requireRol(...roles) -> 403
+backend/src/token.js              sign / verify (HS256, { sub, email, rol }), problemaJwtSecret(): the start-up check
+backend/src/reguli/acces.js       filtruComenzi(cont) -> { where, params }: the one visibility rule for every orders query
+backend/src/data/conturiDemo.js   the demo accounts of the in-memory store (tests), same hash as schema.sql
+frontend/src/auth/                AuthContext.jsx (user, verificare, login, register, logout; /auth/me on start),
+                                  ProtectedRoute.jsx (to /login, remembering state.from)
+frontend/src/pages/               LoginPage.jsx, RegisterPage.jsx, AuthForm.module.css
+frontend/src/api.js               the token in localStorage (savoro_token), Authorization header on every request,
+                                  401 on a protected route -> logout
+```
+
+- **Passwords.** bcrypt with cost 10 (`bcryptjs`); the hash (`$2b$10$...`) is stored in `users.parola_hash` and never
+  leaves the server. Login compares against a dummy hash when the email does not exist, so both failures take about
+  as long and answer the same 401. Passwords longer than 72 bytes are refused (bcrypt would silently cut them).
+- **Token.** `{ sub, email, rol }` signed with `JWT_SECRET`, valid `JWT_EXPIRES_IN` (2h). The payload is readable by
+  anyone, so it holds no secret. The role is read from the token: a role change in the database applies at the next login.
+- **Ownership and roles on `/comenzi`** (403 = wrong role, 404 = not in your scope, 409 = impossible for everyone now):
+
+| | client | restaurant | livrator | admin |
+| - | ------ | ---------- | -------- | ----- |
+| GET list / detail | own orders | its restaurant's orders | assigned to him + waiting for a courier | all |
+| POST | yes | 403 | 403 | 403 |
+| PATCH dish / restaurant / delivery type | own order (while "Plasată") | 403 | 403 | yes |
+| PATCH state | cancel (until preparation), the "Livrată" checkbox | accept, reject, preparing, ready, pickup handed over | pick up and deliver his own order | every transition |
+| PATCH delivery steps | 403 | 403 | take a free order for himself, then his own steps | every step |
+| DELETE | own order | 403 | 403 | yes |
+| POST /:id/dispatch | 403 | 403 | 403 | yes |
+
+- **Other resources.** `GET /meniu`, `/restaurante`, `/categorii`, `/recenzii`, `/livratori` stay public (nothing
+  personal in them). Menu changes: admin, or a restaurant for its own dishes. Restaurant profile: admin or that
+  restaurant. Couriers: admin; a courier may only switch his own `online`. Reviews: the client of the delivered order
+  writes it (the author is stored, never shown); its author or the admin edits or deletes it.
+- **Idempotency-Key per user.** `chei_idempotenta` has the primary key `(user_id, cheie)`: the same key sent by another
+  account creates that account's own order and never returns someone else's.
+- **Frontend.** `/` stays public (hero, categories, restaurants, menu); "Comenzile tale" and "Comandă specială" appear
+  after a client logs in, a visitor sees "Autentificare" / "Cont nou". `/cos` can be filled without an account,
+  "Plasează" goes to `/login` and back. `/comenzi/:id`, `/cont` and the role pages are private; a wrong role sees
+  "Pagina e pentru rolul …" (no role switcher any more). The header shows the user's name, the link to their role page
+  and "Ieșire" (`data-testid="logout"`). Phone, saved addresses and favourites are kept per account in `localStorage`
+  (`profil:<id>`, `favorite:<id>`); the cart is emptied at logout.
+- **Trade-off.** The token sits in `localStorage` for simplicity: any script running in the page could read it, which is
+  why real apps prefer httpOnly cookies.
+
+Checks with the server running: a token for Ana, `/comenzi` without a token (401), Ana's list (only 1–3), Bogdan's
+order 4 with Ana's token (404 on GET and DELETE):
+
+```
+TOKEN=$(curl -s -X POST localhost:3001/auth/login -H "Content-Type: application/json" \
+  -d '{"email":"ana@savoro.local","parola":"parola123"}' | node -pe "JSON.parse(require('fs').readFileSync(0)).token")
+curl -s -w ' -> %{http_code}\n' localhost:3001/comenzi
+curl -s -w ' -> %{http_code}\n' -H "Authorization: Bearer $TOKEN" localhost:3001/comenzi
+curl -s -w ' -> %{http_code}\n' -H "Authorization: Bearer $TOKEN" localhost:3001/comenzi/4
+curl -s -w ' -> %{http_code}\n' -X DELETE -H "Authorization: Bearer $TOKEN" localhost:3001/comenzi/4
+```
+
+`SELECT id, email, parola_hash FROM users` shows only `$2b$10$...` hashes. Backend tests: `tests/auth.test.js` and
+`tests/roluri.test.js` (in memory) plus the MariaDB integration tests when the database is running.
 
 ## Stage 10: MariaDB and full CRUD
 
@@ -100,16 +182,16 @@ Schema (InnoDB, `utf8mb4_unicode_ci`, named foreign keys, an index on every fore
 
 | Table | Holds | Keys and rules |
 | ----- | ----- | -------------- |
-| `users` | the demo user (id 1); accounts come in stage 11 | `email` UNIQUE |
+| `users` | the accounts (stage 11: bcrypt hash, `rol`, `restaurant_id` for a restaurant account) | `email` UNIQUE, ENUM `rol`, FK `restaurant_id` SET NULL |
 | `categorii` | Pizza, Burgers, Asian | `nume` UNIQUE |
 | `restaurante` | the three restaurants (slug, name) | FK `categorie_id` ON DELETE SET NULL |
 | `profiluri_restaurante`, `program_restaurant` | profile and opening hours (a closed day has no row) | FK to the restaurant / profile ON DELETE CASCADE |
 | `meniu` | the dishes ("p1"...) | FK restaurant CASCADE, FK category SET NULL, UNIQUE (restaurant, dish) |
-| `livratori` | demo couriers | `nume` UNIQUE, BOOLEAN `online` / `activ` |
+| `livratori` | demo couriers | `nume` UNIQUE, BOOLEAN `online` / `activ`, stage 11: `user_id` UNIQUE (the courier's account) |
 | `comenzi` | the orders (tw.json resource) | FK `user_id` CASCADE, FK `categorie_id` SET NULL, FK restaurant, FK courier SET NULL; ENUM `livrare` ('standard','express','ridicare'), ENUM `stare`, `livrare_stare`, payment; BOOLEAN `livrata` |
 | `istoric_comenzi` | the state history of each order | FK `comanda_id` CASCADE |
-| `recenzii` | one review per order | `comanda_id` UNIQUE, CHECK `nota` BETWEEN 1 AND 5 |
-| `chei_idempotenta` | Idempotency-Key of POST /comenzi (SHA-256 of the body) | FK `comanda_id` CASCADE |
+| `recenzii` | one review per order | `comanda_id` UNIQUE, CHECK `nota` BETWEEN 1 AND 5, stage 11: FK `user_id` (author) |
+| `chei_idempotenta` | Idempotency-Key of POST /comenzi (SHA-256 of the body) | FK `comanda_id` CASCADE, stage 11: PK (`user_id`, `cheie`) |
 
 - **One JOIN, reused.** `SELECT_COMANDA` (in `backend/src/data/mariadb/store.js`) joins `restaurante` and LEFT JOINs
   `categorii`; it serves the list, the detail and the answer after every INSERT / UPDATE, so the frontend always gets
@@ -117,8 +199,8 @@ Schema (InnoDB, `utf8mb4_unicode_ci`, named foreign keys, an index on every fore
 - **No SQL built from client values.** Values always travel as `?`; `INSERT ... SET ?` / `UPDATE ... SET ?` get objects
   whose keys come from a whitelist in `mapari.js`, never from the request. `/comenzi/1 OR 1=1` is refused (400), and a
   dish named `x'); DROP TABLE comenzi; --` is saved as plain text.
-- **Ownership.** Every `comenzi` query has `AND c.user_id = ?` with `DEMO_USER_ID = 1` (`routes/comenzi.js`); stage 11
-  replaces it with the id from the token. The only exception is the courier workload used by dispatch (all orders
+- **Ownership.** Every `comenzi` query had `AND c.user_id = ?` with the fixed demo user id 1; stage 11 replaced it with
+  the account from the token (`filtruComenzi` in `reguli/acces.js`). The only exception is the courier workload used by dispatch (all orders
   with a courier), which is never sent to a client.
 - **Transactions.** A state change writes `comenzi` and `istoric_comenzi` together (`beginTransaction` / `commit` /
   `rollback`, the order row locked with `FOR UPDATE`); a new order and its Idempotency-Key too.
@@ -259,9 +341,9 @@ closed restaurant, reused key, no courier), 400 for missing or malformed input.
 Spec in `docs/superpowers/specs/2026-11-22-savoro-flux-complet-design.md` (packages A, B, C). Still front end only:
 json-server + `src/api.js`, `localStorage`, no own server, no new npm dependencies.
 
-- **Role switcher is a demo, not security.** The header switcher (Client / Restaurant / Livrator / Admin) is stored in
-  `localStorage` (`src/rol.js`) and adds `/restaurant`, `/livrator` or `/admin`. Anyone can pick any role; there are no
-  accounts or passwords, and json-server accepts any request. Every rule (allowed state transitions in `src/stari.js`,
+- **Roles (stage 11: real accounts).** Until stage 10 a header switcher (Client / Restaurant / Livrator / Admin) picked a
+  demo role from `localStorage`. Stage 11 removed it: the role comes from the logged-in account, `/restaurant`,
+  `/livrator` and `/admin` require the matching role, and the server checks the role on every request. Every rule (allowed state transitions in `src/stari.js`,
   coupon checks, one review per order) is validated only in the browser; a real backend would have to repeat it.
 - **Demo couriers.** `db.json` → `livratori` holds three couriers whose names say "(livrator demo)". They are not real
   people; the route on `/livrator` is an inline SVG simulation, not a map or GPS.
@@ -759,6 +841,7 @@ empty restaurant, price that is not a positive number, category not in `CATEGORI
 | Claude | „Pădure” redesign: tokens, Gabarito, restaurant / cart / favourites pages, shared state, status steps, helper tests |
 | Claude | Express backend in backend/ (five resources, whitelist validation, CORS, error handler), undo with a new id, backend tests, stage 9 |
 | Claude | MariaDB in Docker, schema, mysql2 repositories with transactions, edit / delete on the detail page, tests, stage 10 |
+| Claude | accounts with bcrypt and JWT, roles on the account, ownership and role checks on every route, login / register pages, tests, stage 11 |
 
 Details per stage: see the ai-log/ folder.
 
@@ -774,4 +857,5 @@ Details per stage: see the ai-log/ folder.
 - [x] Stage 8: routing and detail page
 - [x] Stage 9: own backend with Express
 - [x] Stage 10: MariaDB and full CRUD
-- [ ] Stage 11: authentication with JWT
+- [x] Stage 11: authentication with JWT
+- [ ] Stage 12: Docker Compose

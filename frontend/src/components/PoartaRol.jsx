@@ -1,21 +1,24 @@
-import { useMagazin } from "../magazin.js"; // rolul curent și schimbarea lui
-import { ETICHETE_ROL } from "../rol.js"; // textele rolurilor
-import styles from "./Panou.module.css"; // stilurile comune ale panourilor (CSS Modules)
+// Etapa 11: paginile /restaurant, /livrator și /admin se arată doar contului cu rolul lor (ProtectedRoute a cerut
+// deja autentificarea). Alt rol vede o explicație și drumul spre pagina lui, fără buton de schimbare a rolului.
+// Interfața doar ascunde: serverul refuză oricum acțiunile altui rol (403) și comenzile din afara vizorului (404).
+import { Link } from "react-router-dom";
+import { useAuth } from "../auth/AuthContext.jsx";
+import { ETICHETE_ROL, RUTE_ROL } from "../rol.js";
+import styles from "./Panou.module.css";
 
-// Pachetul B: paginile /restaurant, /livrator și /admin se arată doar în rolul lor. Altfel, o explicație și un buton.
-// Nu e o protecție: rolul e un comutator demo, oricine îl poate schimba (de aici sau din antet).
-export default function PoartaRol({ rol, titlu, children }) { // rolul paginii, titlul ei și conținutul
-  const { rol: rolCurent, setRol } = useMagazin(); // starea comună
-  if (rolCurent === rol) return children; // rolul potrivit: pagina normală
+export default function PoartaRol({ rol, titlu, children }) {
+  const { user } = useAuth();
+  if (user?.rol === rol) return children;
 
-  return ( // JSX-ul explicației
-    <div className={`wrap ${styles.pagina}`}>{/* containerul centrat */}
-      <h1 className={styles.titlu}>{titlu}</h1>{/* titlul paginii, ca orice pagină */}
-      <div className="empty">{/* starea „nu e pentru tine” */}
-        <p>Pagina e pentru rolul {ETICHETE_ROL[rol]}</p>{/* mesajul principal */}
-        <p className="empty-hint">Acum vezi aplicația ca {ETICHETE_ROL[rolCurent]}. Rolurile sunt un comutator demo, nu conturi: poți trece oricând la alt rol.</p>{/* ce se întâmplă și de ce */}
-        <button type="button" className="btn-primary" onClick={() => setRol(rol)}>Treci la rolul {ETICHETE_ROL[rol]}</button>{/* ce poate face utilizatorul */}
+  const rolCurent = user?.rol;
+  return (
+    <div className={`wrap ${styles.pagina}`}>
+      <h1 className={styles.titlu}>{titlu}</h1>
+      <div className="empty">
+        <p>Pagina e pentru rolul {ETICHETE_ROL[rol]}</p>
+        <p className="empty-hint">Ești autentificat ca {user?.nume ?? "vizitator"}{rolCurent ? `, cu rolul ${ETICHETE_ROL[rolCurent] ?? rolCurent}` : ""}. Pentru această pagină intră cu un cont de {ETICHETE_ROL[rol]}.</p>
+        <Link to={RUTE_ROL[rolCurent] ?? "/"} className="btn-primary">{rolCurent && rolCurent !== "client" ? `Mergi la pagina ${ETICHETE_ROL[rolCurent]}` : "Mergi la pagina principală"}</Link>
       </div>
     </div>
-  ); // sfârșitul JSX-ului
-} // sfârșitul componentei
+  );
+}

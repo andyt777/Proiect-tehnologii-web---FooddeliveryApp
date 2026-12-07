@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react"; // useState: câmpurile, trimiterea și erorile; useRef: focus; useEffect: focus la deschidere
-import { Link, useNavigate } from "react-router-dom"; // Link: drumul spre meniu și spre cont; useNavigate: după plasare, spre comenzi
+import { Link, useLocation, useNavigate } from "react-router-dom"; // Link: drumul spre meniu și spre cont; useNavigate: după plasare, spre comenzi
 import { Banknote, CircleAlert, CreditCard, RotateCw, ShoppingBag, Tag, Trash2, X } from "lucide-react"; // iconițele paginii
 import AlegereLivrare from "../components/AlegereLivrare.jsx"; // tipul de livrare
 import Miniatura from "../components/Miniatura.jsx"; // fotografia mică a preparatului
 import Stepper from "../components/Stepper.jsx"; // selectorul de cantitate
 import { createComanda, fetchComenzi } from "../api.js"; // POST /comenzi, prin singurul fișier cu fetch
+import { useAuth } from "../auth/AuthContext.jsx"; // Etapa 11: plasarea cere un cont de client
 import { detaliiCheckout, oraMinimaProgramare, valideazaCheckout } from "../checkout.js"; // fluxul complet: validarea și câmpurile noi, pure
 import { cosInComenzi, numarProduse, schimbaCantitate, totalCos } from "../cos.js"; // logica pură a coșului
 import { COD_MAX, CUPOANE, campuriCupon, gasesteCupon, imparteReducere, normalizeazaCod, numarComenziAnterioare, valideazaCupon } from "../cupoane.js";
@@ -12,6 +13,7 @@ import { formatLei, formatProduse } from "../format.js"; // sume și numărul de
 import { useMagazin } from "../magazin.js"; // starea comună: coșul, meniul, livrarea, confirmarea, contul
 import { adaugaAdresa, salveazaContact } from "../profil.js"; // salvarea datelor în cont, la cerere
 import { mesajeProbleme, momentVerificare, problemeCos } from "../program.js";
+import { ETICHETE_ROL } from "../rol.js";
 import styles from "./CosPage.module.css"; // stilurile paginii (CSS Modules)
 
 const ALTA = "alta"; // valoarea opțiunii „Altă adresă”
@@ -20,11 +22,14 @@ const ALTA = "alta"; // valoarea opțiunii „Altă adresă”
 // Plasarea e cea din Etapa 7 (mutată din ComenziPage): câte un POST pentru fiecare linie, cu Promise.allSettled;
 // liniile salvate ies din coș, cele eșuate rămân, cu un mesaj. Dacă totul a ajuns, mergem la „Comenzile tale”.
 // Fluxul complet: înainte de plasare, contactul, adresa (din cont sau scrisă), programarea și plata (simulată sau numerar).
+// Etapa 11: coșul se poate umple fără cont; „Plasează comanda” trimite vizitatorul la /login și îl aduce înapoi aici.
 export default function CosPage() { // componenta rutei /cos
   const { linii, setCos, schimba, scoate, incarcareMeniu, eroareMeniu, reincarcaMeniu, livrare, setLivrare, setConfirmare, profil, setProfil, noteazaComanda, profiluri, ceas } = useMagazin(); // starea comună
   const [trimite, setTrimite] = useState(false); // true cât timp comenzile pleacă spre server
   const [eroare, setEroare] = useState(null); // ce linii n-au ajuns la server (null = nicio eroare)
-  const [nume, setNume] = useState(profil.nume); // numele, completat din cont
+  const { user } = useAuth(); // Etapa 11: contul curent (null = vizitator)
+  const location = useLocation(); // pagina la care revine vizitatorul după autentificare
+  const [nume, setNume] = useState(profil.nume || user?.nume || ""); // numele, completat din profil sau din cont
   const [telefon, setTelefon] = useState(profil.telefon); // telefonul, completat din cont
   const [adresaAleasa, setAdresaAleasa] = useState(profil.implicita ?? ALTA); // id-ul unei adrese salvate sau ALTA
   const [adresaNoua, setAdresaNoua] = useState(""); // adresa scrisă aici
@@ -128,6 +133,10 @@ export default function CosPage() { // componenta rutei /cos
     const cod = normalizeazaCod(codCupon);
     const cupon = gasesteCupon(cod);
     let comenziAnterioare = 0;
+    if (cupon?.primaComanda && !user) { // Etapa 11: „prima comandă” se verifică pe comenzile contului
+      setMesajCupon("Autentifică-te ca să folosești un cupon de primă comandă.");
+      return;
+    }
     if (cupon?.primaComanda) {
       setVerificaCupon(true);
       try {
@@ -171,6 +180,14 @@ export default function CosPage() { // componenta rutei /cos
     e.preventDefault(); // fără reîncărcarea paginii
     const deTrimis = linii; // liniile din randarea curentă
     if (trimite || deTrimis.length === 0) return; // o trimitere e deja în curs sau nu e nimic de plasat
+    if (!user) { // Etapa 11: vizitatorul se autentifică și revine aici, cu coșul neschimbat
+      navigate("/login", { state: { from: location } });
+      return;
+    }
+    if (user.rol !== "client") { // serverul ar răspunde 403; spunem de ce, fără să trimitem
+      setEroare(`Doar conturile de client plasează comenzi. Ești autentificat ca ${ETICHETE_ROL[user.rol] ?? user.rol}.`);
+      return;
+    }
     const acum = new Date(); // momentul plasării, același pentru validare, `creata` și istoric
     const date = { nume, telefon, livrare, adresa, programare, ora, metodaPlata }; // valorile din formular
     const gresitCupon = verificareCupon && !verificareCupon.ok ? { camp: "cupon", mesaj: `${verificareCupon.mesaj} Elimină cuponul sau schimbă coșul.` } : null;
@@ -272,7 +289,7 @@ export default function CosPage() { // componenta rutei /cos
 
             <section className={styles.sectiune} aria-labelledby="cos-contact-titlu">{/* contactul */}
               <h2 id="cos-contact-titlu" className={styles.sectiuneTitlu}>Date de contact</h2>{/* titlul secțiunii */}
-              <p className={styles.indicatie}>Restaurantul și livratorul te sună doar dacă e nevoie. {profil.nume === "" && <Link to="/cont">Le poți salva în cont.</Link>}</p>{/* de ce le cerem */}
+              <p className={styles.indicatie}>Restaurantul și livratorul te sună doar dacă e nevoie. {profil.nume === "" && user && <Link to="/cont">Le poți salva în cont.</Link>}</p>{/* de ce le cerem */}
               <div className={styles.campuri2}>{/* numele și telefonul, alăturate pe ecrane late */}
                 <div className={styles.camp}>{/* numele */}
                   <label htmlFor="cos-nume">Nume</label>{/* eticheta */}
@@ -436,7 +453,8 @@ export default function CosPage() { // componenta rutei /cos
             )}
             {problema && problema.camp !== "cos" && <p className={styles.eroare}><CircleAlert size={18} aria-hidden="true" />Verifică datele marcate în formular.</p>}{/* lângă buton: unde e problema */}
             {eroare && <p className={styles.eroare} role="alert"><CircleAlert size={18} aria-hidden="true" />{eroare}</p>}{/* Etapa 7: liniile care n-au ajuns au rămas în coș */}
-            <button type="submit" className={`btn-primary ${styles.plaseaza}`} aria-disabled={trimite}>{trimite ? "Se trimite…" : "Plasează comanda"}</button>{/* trimite formularul; aria-disabled cât se trimite */}
+            {!user && <p className={styles.indicatie}>Plasarea cere un cont. Te trimitem la autentificare, apoi revii aici cu același coș.</p>}{/* Etapa 11 */}
+            <button type="submit" className={`btn-primary ${styles.plaseaza}`} aria-disabled={trimite}>{trimite ? "Se trimite…" : user ? "Plasează comanda" : "Intră în cont și plasează"}</button>{/* trimite formularul; aria-disabled cât se trimite */}
           </aside>
         </form>
       )}{/* sfârșitul randării condiționate */}

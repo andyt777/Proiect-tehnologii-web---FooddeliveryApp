@@ -1,14 +1,10 @@
-// Teste pentru comutatorul de roluri demo (src/rol.js), rulate cu `node --test`
+// Teste pentru rolurile conturilor (src/rol.js), rulate cu `node --test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ETICHETE_ROL, ROL_IMPLICIT, RUTE_ROL, citesteRol, esteRol } from "../src/rol.js";
+import { ETICHETE_ROL, RUTE_ROL, esteRol, rutaPanou } from "../src/rol.js";
 import { ROLURI } from "../src/stari.js";
 
 // --- constante ---
-
-test("rolul implicit este client", () => {
-  assert.equal(ROL_IMPLICIT, "client");
-});
 
 test("fiecare rol cunoscut are etichetă și rută, fără chei în plus", () => {
   assert.deepEqual(Object.keys(ETICHETE_ROL).sort(), [...ROLURI].sort());
@@ -29,35 +25,15 @@ test("esteRol acceptă doar cele patru roluri, scrise exact", () => {
   for (const v of ["Admin", " admin", "", null, undefined, 1, {}, ["admin"], "constructor", "toString"]) assert.equal(esteRol(v), false, String(v));
 });
 
-// --- citesteRol ---
+// --- rutaPanou (Etapa 11: linkul din navigație, după rolul contului) ---
 
-test("citesteRol citește un rol salvat ca JSON", () => {
-  assert.equal(citesteRol('"admin"'), "admin");
-  assert.equal(citesteRol('"livrator"'), "livrator");
-  assert.equal(citesteRol('"restaurant"'), "restaurant");
-  assert.equal(citesteRol('"client"'), "client");
+test("rutaPanou: restaurantul, livratorul și adminul au panoul lor; clientul nu are link în plus", () => {
+  assert.equal(rutaPanou("restaurant"), "/restaurant");
+  assert.equal(rutaPanou("livrator"), "/livrator");
+  assert.equal(rutaPanou("admin"), "/admin");
+  assert.equal(rutaPanou("client"), null);
 });
 
-test("citesteRol întoarce clientul când nu e nimic salvat", () => {
-  assert.equal(citesteRol(null), "client");
-  assert.equal(citesteRol(undefined), "client");
-  assert.equal(citesteRol(""), "client");
-});
-
-test("citesteRol întoarce clientul pentru text care nu e JSON", () => {
-  assert.equal(citesteRol("admin"), "client");
-  assert.equal(citesteRol("{"), "client");
-  assert.equal(citesteRol('"admin'), "client");
-});
-
-test("citesteRol întoarce clientul pentru JSON valid, dar care nu e un rol cunoscut", () => {
-  for (const text of ['"hacker"', '"ADMIN"', '{"rol":"admin"}', '["admin"]', "null", "42", "true", '"constructor"', '"__proto__"']) {
-    assert.equal(citesteRol(text), "client", text);
-  }
-});
-
-test("citesteRol întoarce clientul pentru valori care nu sunt text", () => {
-  assert.equal(citesteRol(42), "client");
-  assert.equal(citesteRol({ rol: "admin" }), "client");
-  assert.equal(citesteRol(["admin"]), "client");
+test("rutaPanou: un rol necunoscut sau lipsă nu deschide niciun panou", () => {
+  for (const v of [undefined, null, "", "superadmin", "ADMIN", "__proto__", "constructor", 1, {}]) assert.equal(rutaPanou(v), null, String(v));
 });

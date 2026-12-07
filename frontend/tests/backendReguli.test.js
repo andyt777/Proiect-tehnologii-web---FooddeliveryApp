@@ -11,6 +11,7 @@ import * as be from "../../backend/src/reguli/stari.js";
 import * as beLivrare from "../../backend/src/reguli/livrare.js";
 import { esteDeschis as esteDeschisBe } from "../../backend/src/reguli/restaurant.js";
 import { createApp } from "../../backend/src/app.js";
+import { tokenDemo } from "../../backend/tests/helpers.js"; // Etapa 11: token-urile conturilor demo (Ana, restaurantul, livratorul, adminul)
 
 const ACUM = new Date("2026-11-23T10:00:00.000Z");
 const LA = "2026-11-23T09:00:00.000Z";
@@ -112,15 +113,16 @@ test("programul restaurantului: esteDeschis e identic pentru orice oră a săpt�
   }
 });
 
-// --- cap-coadă: serverul acceptă exact corpurile trimise de pagini ---
+// --- cap-coadă: serverul acceptă exact corpurile trimise de pagini, fiecare de la contul rolului ei ---
 
+// server(t) -> ca("ana" | "restaurant" | "livrator" | "admin") -> cerere(metoda, cale, corp)
 async function server(t) {
   const s = createApp().listen(0);
   await new Promise((resolve) => s.once("listening", resolve));
   t.after(() => new Promise((resolve) => s.close(resolve)));
   const baza = `http://localhost:${s.address().port}`;
-  return async (metoda, cale, corp) => {
-    const res = await fetch(`${baza}${cale}`, { method: metoda, headers: { "Content-Type": "application/json" }, body: corp === undefined ? undefined : JSON.stringify(corp) });
+  return (cine) => async (metoda, cale, corp) => {
+    const res = await fetch(`${baza}${cale}`, { method: metoda, headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokenDemo(cine)}` }, body: corp === undefined ? undefined : JSON.stringify(corp) });
     const text = await res.text();
     return { status: res.status, body: text === "" ? null : JSON.parse(text) };
   };
@@ -142,16 +144,19 @@ async function aplica(cerere, id, construieste) {
 }
 
 test("drumul cu livrare, cu corpurile din actiuniComenzi.js (restaurant, livrator) și bifa de pe „/”", async (t) => {
-  const cerere = await server(t);
+  const ca = await server(t);
+  const cerere = ca("ana");
+  const restaurant = ca("restaurant");
+  const livrator = ca("livrator");
   const c = await plaseaza(cerere);
-  await aplica(cerere, c.id, (p) => feActiuni.patchTranzitie(p, "acceptata", "restaurant", new Date(), { timpPreparare: 20 }));
-  await aplica(cerere, c.id, (p) => feActiuni.patchTranzitie(p, "in_preparare", "restaurant", new Date()));
-  await aplica(cerere, c.id, (p) => feActiuni.patchPasLivrare(p, "asignata", new Date(), { livratorId: 1 }));
-  await aplica(cerere, c.id, (p) => feActiuni.patchPasLivrare(p, "spre_restaurant", new Date()));
-  await aplica(cerere, c.id, (p) => feActiuni.patchTranzitie(p, "gata", "restaurant", new Date()));
-  await aplica(cerere, c.id, (p) => feActiuni.patchPasLivrare(p, "preluata", new Date()));
-  await aplica(cerere, c.id, (p) => feActiuni.patchPasLivrare(p, "spre_client", new Date()));
-  const livrata = await aplica(cerere, c.id, (p) => feActiuni.patchPasLivrare(p, "livrata", new Date()));
+  await aplica(restaurant, c.id, (p) => feActiuni.patchTranzitie(p, "acceptata", "restaurant", new Date(), { timpPreparare: 20 }));
+  await aplica(restaurant, c.id, (p) => feActiuni.patchTranzitie(p, "in_preparare", "restaurant", new Date()));
+  await aplica(livrator, c.id, (p) => feActiuni.patchPasLivrare(p, "asignata", new Date(), { livratorId: 1 }));
+  await aplica(livrator, c.id, (p) => feActiuni.patchPasLivrare(p, "spre_restaurant", new Date()));
+  await aplica(restaurant, c.id, (p) => feActiuni.patchTranzitie(p, "gata", "restaurant", new Date()));
+  await aplica(livrator, c.id, (p) => feActiuni.patchPasLivrare(p, "preluata", new Date()));
+  await aplica(livrator, c.id, (p) => feActiuni.patchPasLivrare(p, "spre_client", new Date()));
+  const livrata = await aplica(livrator, c.id, (p) => feActiuni.patchPasLivrare(p, "livrata", new Date()));
   assert.deepEqual(fe.istoricComanda(livrata).map((e) => e.stare), ["plasata", "acceptata", "in_preparare", "gata", "in_livrare", "livrata"]);
   assert.deepEqual(livrata.plata, { metoda: "numerar", stare: "platita" });
   const debifata = await aplica(cerere, c.id, (p) => fe.comutaLivrata(p, new Date()));
@@ -162,34 +167,38 @@ test("drumul cu livrare, cu corpurile din actiuniComenzi.js (restaurant, livrato
 });
 
 test("ridicarea, anularea clientului (card rambursat), respingerea și anularea adminului trec pe server", async (t) => {
-  const cerere = await server(t);
+  const ca = await server(t);
+  const cerere = ca("ana");
+  const restaurant = ca("restaurant");
+  const admin = ca("admin");
   const r = await plaseaza(cerere, "ridicare", "card_simulat");
-  await aplica(cerere, r.id, (p) => feActiuni.patchTranzitie(p, "acceptata", "restaurant", new Date(), { timpPreparare: 10 }));
-  await aplica(cerere, r.id, (p) => feActiuni.patchTranzitie(p, "in_preparare", "restaurant", new Date()));
-  await aplica(cerere, r.id, (p) => feActiuni.patchTranzitie(p, "gata", "restaurant", new Date()));
-  assert.equal((await aplica(cerere, r.id, (p) => feActiuni.patchTranzitie(p, "livrata", "restaurant", new Date()))).livrareStare, null);
+  await aplica(restaurant, r.id, (p) => feActiuni.patchTranzitie(p, "acceptata", "restaurant", new Date(), { timpPreparare: 10 }));
+  await aplica(restaurant, r.id, (p) => feActiuni.patchTranzitie(p, "in_preparare", "restaurant", new Date()));
+  await aplica(restaurant, r.id, (p) => feActiuni.patchTranzitie(p, "gata", "restaurant", new Date()));
+  assert.equal((await aplica(restaurant, r.id, (p) => feActiuni.patchTranzitie(p, "livrata", "restaurant", new Date()))).livrareStare, null);
 
   const a = await plaseaza(cerere, "standard", "card_simulat");
   const anulata = await aplica(cerere, a.id, (p) => fe.aplicaTranzitie(p, "anulata", new Date(), { motiv: "M-am răzgândit" }));
   assert.deepEqual([anulata.stare, anulata.motiv, anulata.plata.stare], ["anulata", "M-am răzgândit", "rambursata"]);
 
   const s = await plaseaza(cerere);
-  assert.equal((await aplica(cerere, s.id, (p) => feActiuni.patchTranzitie(p, "respinsa", "restaurant", new Date(), { motiv: "Închidem" }))).stare, "respinsa");
+  assert.equal((await aplica(restaurant, s.id, (p) => feActiuni.patchTranzitie(p, "respinsa", "restaurant", new Date(), { motiv: "Închidem" }))).stare, "respinsa");
 
   const adm = await plaseaza(cerere);
-  await aplica(cerere, adm.id, (p) => feActiuni.patchTranzitie(p, "acceptata", "restaurant", new Date(), { timpPreparare: 15 }));
-  await aplica(cerere, adm.id, (p) => feActiuni.patchPasLivrare(p, "asignata", new Date(), { livratorId: 2 }));
-  assert.equal((await aplica(cerere, adm.id, (p) => feActiuni.patchPasLivrare(p, "neasignata", new Date()))).livratorId, null);
-  await aplica(cerere, adm.id, (p) => feActiuni.patchTranzitie(p, "in_preparare", "restaurant", new Date()));
-  assert.equal((await aplica(cerere, adm.id, (p) => feActiuni.patchTranzitie(p, "anulata", "admin", new Date(), { motiv: "Test admin" }))).stare, "anulata");
+  await aplica(restaurant, adm.id, (p) => feActiuni.patchTranzitie(p, "acceptata", "restaurant", new Date(), { timpPreparare: 15 }));
+  await aplica(admin, adm.id, (p) => feActiuni.patchPasLivrare(p, "asignata", new Date(), { livratorId: 2 }));
+  assert.equal((await aplica(admin, adm.id, (p) => feActiuni.patchPasLivrare(p, "neasignata", new Date()))).livratorId, null);
+  await aplica(restaurant, adm.id, (p) => feActiuni.patchTranzitie(p, "in_preparare", "restaurant", new Date()));
+  assert.equal((await aplica(admin, adm.id, (p) => feActiuni.patchTranzitie(p, "anulata", "admin", new Date(), { motiv: "Test admin" }))).stare, "anulata");
 });
 
 test("un corp construit dintr-o copie veche a comenzii e refuzat de server (409), nu aplicat greșit", async (t) => {
-  const cerere = await server(t);
+  const ca = await server(t);
+  const cerere = ca("ana");
   const c = await plaseaza(cerere);
   const veche = (await cerere("GET", `/comenzi/${c.id}`)).body;
   await aplica(cerere, c.id, (p) => fe.aplicaTranzitie(p, "anulata", new Date(), { motiv: "M-am răzgândit" }));
-  const r = await cerere("PATCH", `/comenzi/${c.id}`, fe.aplicaTranzitie(veche, "acceptata", new Date(), { timpPreparare: 20 }));
+  const r = await ca("restaurant")("PATCH", `/comenzi/${c.id}`, fe.aplicaTranzitie(veche, "acceptata", new Date(), { timpPreparare: 20 }));
   assert.equal(r.status, 409);
   assert.equal(typeof r.body.error, "string");
 });

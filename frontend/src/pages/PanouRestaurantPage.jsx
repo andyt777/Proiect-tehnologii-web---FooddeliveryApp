@@ -3,11 +3,12 @@ import { CircleAlert, RotateCw, X } from "lucide-react"; // iconițele erorilor
 import ComandaPanou from "../components/ComandaPanou.jsx"; // cardul unei comenzi
 import FormularAcceptare from "../components/FormularAcceptare.jsx"; // minutele (și prețul) la acceptare
 import FormularMotiv from "../components/FormularMotiv.jsx"; // motivul respingerii
-import PoartaRol from "../components/PoartaRol.jsx"; // pagina doar în rolul Restaurant (demo)
+import PoartaRol from "../components/PoartaRol.jsx"; // Etapa 11: pagina doar pentru contul cu rolul Restaurant
+import { useAuth } from "../auth/AuthContext.jsx"; // Etapa 11: restaurantul vine din cont
 import { patchTranzitie } from "../actiuniComenzi.js"; // corpul PATCH, cu verificarea rolului
 import { useComenziLive } from "../comenziLive.js"; // comenzile, ținute la zi
 import { useMagazin } from "../magazin.js"; // urmărirea comenzilor din Layout
-import { RESTAURANTE_INFO, restaurantDupaNume } from "../restaurante.js"; // restaurantele demo
+import { restaurantDupaNume } from "../restaurante.js"; // restaurantele demo
 import AdminMeniu from "../components/AdminMeniu.jsx";
 import FilePanou, { PanouFila } from "../components/FilePanou.jsx";
 import FormularProfilRestaurant from "../components/FormularProfilRestaurant.jsx";
@@ -32,16 +33,29 @@ const FILE = [
 ];
 const LIMITA_ISTORIC = 30;
 
-// Pachetul B: pagina /restaurant (rolul demo Restaurant): comenzile unui restaurant, pe coloane, cu acțiunile lui.
+// Pachetul B: pagina /restaurant: comenzile unui restaurant, pe coloane, cu acțiunile lui.
+// Etapa 11: restaurantul e cel legat de cont (users.restaurant_id); serverul trimite oricum doar comenzile lui.
 export default function PanouRestaurantPage() { // componenta rutei
-  return <PoartaRol rol="restaurant" titlu="Comenzile restaurantului"><PanouRestaurant /></PoartaRol>; // explicație dacă rolul e altul
+  return <PoartaRol rol="restaurant" titlu="Comenzile restaurantului"><PanouRestaurantCont /></PoartaRol>; // explicație dacă rolul e altul
 } // sfârșitul componentei
 
-function PanouRestaurant() { // conținutul, în rolul Restaurant
+function PanouRestaurantCont() { // contul fără restaurant legat (nu apare la conturile demo) primește o explicație
+  const { user } = useAuth();
+  if (!user?.restaurant) {
+    return (
+      <div className={`wrap ${styles.pagina}`}>
+        <h1 className={styles.titlu}>Comenzile restaurantului</h1>
+        <div className="empty"><p>Contul nu e legat de un restaurant</p><p className="empty-hint">Adminul leagă contul de restaurant în baza de date (users.restaurant_id).</p></div>
+      </div>
+    );
+  }
+  return <PanouRestaurant key={user.restaurant.slug} restaurant={user.restaurant.nume} />;
+}
+
+function PanouRestaurant({ restaurant }) { // conținutul, pentru restaurantul contului
   const { noteazaComanda, profiluri, reincarcaProfiluri, ceas } = useMagazin(); // fără notificări despre acțiunile făcute aici
   const [fila, setFila] = useState("comenzi");
   const { comenzi, incarcare, eroare, acum, reincarca, aplica } = useComenziLive(noteazaComanda); // lista, la zi
-  const [restaurant, setRestaurant] = useState(RESTAURANTE_INFO[0].nume); // restaurantul ales
   const [deschis, setDeschis] = useState(null); // formularul deschis: { id, tip: „accepta” | „respinge” } sau null
   const [inLucru, setInLucru] = useState(null); // id-ul comenzii cu o cerere în curs (butoanele simple)
   const [eroareActiune, setEroareActiune] = useState(null); // eroarea ultimei acțiuni
@@ -115,13 +129,8 @@ function PanouRestaurant() { // conținutul, în rolul Restaurant
     <div className={`wrap ${styles.pagina}`}>{/* containerul centrat */}
       <h1 ref={titluRef} tabIndex={-1} className={`titlu-focus ${styles.titlu}`}>Comenzile restaurantului</h1>{/* titlul; tabIndex -1: focus doar din cod */}
       <p className={styles.intro}>Acceptă sau respinge comenzile noi, spune cât durează prepararea și marchează-le gata. Lista se actualizează singură la 10 secunde.</p>{/* ce face pagina */}
-      <div className={styles.bara}>{/* alegerea restaurantului */}
-        <div className={styles.alegere}>{/* eticheta și lista */}
-          <label htmlFor="panou-restaurant">Restaurantul</label>{/* eticheta */}
-          <select id="panou-restaurant" value={restaurant} onChange={(e) => { setRestaurant(e.target.value); setDeschis(null); setAviz(""); setEroareActiune(null); }}>{/* alt restaurant: formularele și mesajele vechi dispar */}
-            {RESTAURANTE_INFO.map((r) => <option key={r.slug} value={r.nume}>{r.nume}</option>)}{/* cele trei restaurante demo */}
-          </select>
-        </div>
+      <div className={styles.bara}>{/* restaurantul contului */}
+        <p className={styles.indiciu}>Restaurantul: <strong>{restaurant}</strong></p>{/* Etapa 11: fix, din cont */}
         <p className={styles.indiciu}>Acum: <strong>{stare.eticheta}</strong>{profil ? "" : " (fără program salvat)"}.</p>
       </div>
 

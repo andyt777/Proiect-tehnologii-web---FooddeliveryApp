@@ -93,6 +93,35 @@
 .temaBtn:hover,
 .cosBtn:hover { background: rgba(245, 239, 226, 0.1); border-color: rgba(245, 239, 226, 0.6); } /* hover discret */
 
+/* Etapa 11: numele utilizatorului, „Ieșire” și, pentru vizitatori, „Cont nou”; același contur crem ca tema */
+.user {
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 4px;
+  font-weight: 600;
+  color: var(--on-brand);
+}
+.logout,
+.contNou {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  font-weight: 600;
+  color: var(--on-brand);
+  text-decoration: none;
+  background: transparent;
+  border: 1.5px solid rgba(245, 239, 226, 0.35);
+  border-radius: var(--r-camp);
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+.logout:hover,
+.contNou:hover { background: rgba(245, 239, 226, 0.1); border-color: rgba(245, 239, 226, 0.6); }
+
 /* Numărul de produse: singurul punct de șofran din antet */
 .numar {
   display: inline-grid; /* cifra pe mijloc */
@@ -165,6 +194,8 @@
   .navIconCos .numar { position: absolute; top: -6px; right: -12px; } /* numărul, în colțul sacoșei */
   .cosBtn { display: none; } /* sertarul nu e pe telefon: pagina /cos e în bara de jos */
   .temaBtn { padding: 0; width: 44px; justify-content: center; } /* doar iconița */
+  .logout, .contNou { padding: 0; width: 44px; justify-content: center; } /* Etapa 11: doar iconița, textul rămâne pentru cititoare */
+  .user { display: none; } /* numele nu încape lângă logo; „Cont” e în bara de jos */
   .temaText { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* textul rămâne pentru cititoare */
   .footer { margin-top: 48px; margin-bottom: calc(var(--nav-jos-h) + env(safe-area-inset-bottom, 0px)); } /* subsolul (ultimul element) nu intră sub bară */
 }

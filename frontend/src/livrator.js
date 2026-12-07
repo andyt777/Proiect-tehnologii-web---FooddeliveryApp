@@ -1,6 +1,6 @@
 // Pachetul B: logica paginii /livrator. Livratorii demo, cursele disponibile, cursa în lucru și pasul următor.
 // Funcții pure, testate cu `node --test`. Pașii livrării se schimbă doar prin stari.js (poateAvansaLivrarea /
-// aplicaPasLivrare); aici doar alegem ce arată pagina. Rolul e un comutator demo, deci regulile nu sunt securitate.
+// aplicaPasLivrare); aici doar alegem ce arată pagina. Etapa 11: serverul verifică rolul și cursele contului; aici doar alegem ce arată pagina.
 import { dePlata } from "./cupoane.js";
 import { minuteIntre, momenteStari } from "./metrici.js";
 import { esteFinala, esteRidicare, normalizeazaComanda, poateAvansaLivrarea } from "./stari.js";

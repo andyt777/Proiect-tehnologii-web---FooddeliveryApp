@@ -6,6 +6,7 @@ import ComandaForm from "../components/ComandaForm.jsx";
 import RecenzieComanda from "../components/RecenzieComanda.jsx";
 import { dePlata, reducereComanda } from "../cupoane.js";
 import { deleteComanda, fetchComanda, updateComanda } from "../api.js"; // GET, PATCH și DELETE /comenzi/:id, prin singurul fișier cu fetch
+import { useAuth } from "../auth/AuthContext.jsx"; // Etapa 11: ce acțiuni are contul pe această comandă
 import { ICONITE_CATEGORIE } from "../categorii.js"; // iconița categoriei, când comanda nu are fotografie
 import { imagineComanda } from "../imagini.js"; // fotografia preparatului (sau null)
 import { DURATE_LIVRARE, ETICHETE_LIVRARE } from "../livrare.js"; // tipul livrării și timpul estimat
@@ -26,6 +27,7 @@ export default function ComandaDetaliuPage() { // componenta rutei
 
 function DetaliuComanda({ id }) { // conținutul paginii, pentru un singur id
   const { noteazaComanda, laSchimbariComenzi } = useMagazin(); // urmărirea comenzilor, din Layout
+  const { user } = useAuth(); // Etapa 11: serverul arată comanda doar proprietarului (și rolurilor care o gestionează)
   const [comanda, setComanda] = useState(null); // comanda de la server (null până sosește)
   const [loading, setLoading] = useState(true); // pornește direct cu true: efectul nu apelează setLoading(true)
   const [error, setError] = useState(null); // pornește cu null: efectul nu apelează setError(null)
@@ -131,6 +133,7 @@ function DetaliuComanda({ id }) { // conținutul paginii, pentru un singur id
           onSalveaza={handleSalveaza}
           onSterge={handleSterge}
           eroareStergere={eroareStergere}
+          rol={user?.rol}
         />
       )}
     </div>
@@ -138,7 +141,7 @@ function DetaliuComanda({ id }) { // conținutul paginii, pentru un singur id
 } // sfârșitul componentei
 
 // Comanda propriu-zisă: fotografia mare în stânga, textele în dreapta (una sub alta pe telefon)
-function Detaliu({ comanda: bruta, titluRef, aviz, onActualizata, editare, onEditare, onSalveaza, onSterge, eroareStergere }) { // primește comanda de la server, referința titlului, mesajul anulării și funcția de actualizare
+function Detaliu({ comanda: bruta, titluRef, aviz, onActualizata, editare, onEditare, onSalveaza, onSterge, eroareStergere, rol }) { // primește comanda de la server, referința titlului, mesajul anulării și funcția de actualizare
   const comanda = normalizeazaComanda(bruta); // fluxul complet: toate câmpurile, cu valorile implicite pentru comenzile vechi
   const Iconita = ICONITE_CATEGORIE[comanda.categorie] ?? Utensils; // iconița categoriei (tacâmuri pentru una necunoscută)
   const imagine = comanda.speciala ? null : imagineComanda(comanda); // preparatul cerut special nu are fotografie proprie
@@ -148,7 +151,9 @@ function Detaliu({ comanda: bruta, titluRef, aviz, onActualizata, editare, onEdi
   const restaurant = restaurantDupaNume(comanda.restaurant); // pentru link (null dacă nu-l știm)
   const pasi = cronologie(comanda); // pașii, cu ora reală din istoric
   const oprita = comanda.stare === "anulata" || comanda.stare === "respinsa"; // ieșirile laterale
-  const poateAnula = poateTrece(comanda, "anulata", "client"); // doar înainte de preparare
+  const esteClient = rol === "client"; // Etapa 11: editarea, anularea și recenzia sunt ale clientului care a plasat comanda
+  const poateAnula = esteClient && poateTrece(comanda, "anulata", "client"); // doar înainte de preparare
+  const poateSterge = esteClient || rol === "admin"; // serverul permite ștergerea clientului și adminului
   const reducere = arePret(comanda) ? reducereComanda(comanda) : 0;
 
   return ( // JSX-ul detaliului
@@ -171,14 +176,16 @@ function Detaliu({ comanda: bruta, titluRef, aviz, onActualizata, editare, onEdi
           {arePret(comanda) ? <span className="price">{formatLei(comanda.pret)}</span> : <span className="price price-asteptare">Preț la confirmare</span>}{/* fără preț inventat */}
         </p>
 
-        {editare ? (
+        {editare && esteClient ? (
           <EditareComanda comanda={bruta} onSalveaza={onSalveaza} onRenunta={() => onEditare(false)} />
-        ) : (
+        ) : poateSterge && (
           <div className={styles.actiuni}>
-            <button type="button" className="btn-secondary" onClick={() => onEditare(true)} data-testid="detail-edit">
-              <Pencil size={16} aria-hidden="true" />
-              Editează
-            </button>
+            {esteClient && (
+              <button type="button" className="btn-secondary" onClick={() => onEditare(true)} data-testid="detail-edit">
+                <Pencil size={16} aria-hidden="true" />
+                Editează
+              </button>
+            )}
             <button type="button" className={`btn-secondary ${styles.sterge}`} onClick={onSterge} data-testid="detail-delete">
               <Trash2 size={16} aria-hidden="true" />
               Șterge
@@ -205,7 +212,7 @@ function Detaliu({ comanda: bruta, titluRef, aviz, onActualizata, editare, onEdi
 
         {poateAnula && <AnulareComanda comanda={bruta} onAnulata={onActualizata} />}{/* anularea, cât încă e permisă */}
 
-        {comanda.stare === "livrata" && <RecenzieComanda comanda={bruta} />}
+        {esteClient && comanda.stare === "livrata" && <RecenzieComanda comanda={bruta} />}
 
         <dl className={styles.campuri}>{/* tot ce nu încape în listă */}
           <div>{/* livrarea */}

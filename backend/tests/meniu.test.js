@@ -2,10 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { porneste } from "./helpers.js";
 
+// Etapa 11: citirea e publică; modificările le face adminul (vezi roluri.test.js pentru restaurant)
+
 const PREPARAT = { preparat: "Pizza Capricciosa", restaurant: "Pizzeria Napoli", categorie: "Pizza", pret: 50, imagine: null, disponibil: true };
 
 test("GET /meniu: cele 9 preparate din seed; GET /meniu/p1 -> 200; /meniu/p99 -> 404", async (t) => {
-  const { cerere } = await porneste(t);
+  const { cerere } = await porneste(t, { ca: "admin" });
   const lista = await cerere("GET", "/meniu");
   assert.equal(lista.status, 200);
   assert.equal(lista.body.length, 9);
@@ -15,7 +17,7 @@ test("GET /meniu: cele 9 preparate din seed; GET /meniu/p1 -> 200; /meniu/p99 ->
 });
 
 test("POST /meniu: serverul pune un id text nou („p10”); PATCH; DELETE -> 204", async (t) => {
-  const { cerere } = await porneste(t);
+  const { cerere } = await porneste(t, { ca: "admin" });
   const creat = await cerere("POST", "/meniu", { ...PREPARAT, id: "p1" });
   assert.equal(creat.status, 201);
   assert.equal(creat.body.id, "p10");
@@ -30,7 +32,7 @@ test("POST /meniu: serverul pune un id text nou („p10”); PATCH; DELETE -> 20
 });
 
 test("POST /meniu: regulile din meniuAdmin.js (nume, preț, categorie, imagine, dubluri)", async (t) => {
-  const { cerere } = await porneste(t);
+  const { cerere } = await porneste(t, { ca: "admin" });
   const gresite = [
     { ...PREPARAT, preparat: "" },
     { ...PREPARAT, preparat: "A" },

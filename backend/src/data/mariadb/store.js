@@ -5,7 +5,8 @@
 import { createHash } from "node:crypto";
 import { ANTET_CHEIE } from "../../idempotenta.js";
 import { cerereGresita, conflict } from "../../erori.js";
-import { mapComanda, mapLivrator, mapPreparat, mapProfil, mapRecenzie, randComanda, randuriProgram } from "./mapari.js";
+import { filtruComenzi } from "../../reguli/acces.js";
+import { mapComanda, mapLivrator, mapPreparat, mapProfil, mapRecenzie, mapUser, randComanda, randuriProgram } from "./mapari.js";
 
 // JOIN with restaurante and LEFT JOIN with categorii: the answer always has the names, also for orders without a category.
 // Reused for the list, the detail and after every INSERT / UPDATE.
@@ -29,6 +30,14 @@ const SELECT_RECENZIE = `
   SELECT rv.id, rv.comanda_id, r.nume AS restaurant_nume, rv.nota, rv.text, rv.created_at
   FROM recenzii rv
   JOIN restaurante r ON r.id = rv.restaurant_id
+`;
+
+// Stage 11: the account with its links (restaurant for role restaurant, courier for role livrator)
+const SELECT_USER = `
+  SELECT u.id, u.nume, u.email, u.parola_hash, u.rol, r.slug AS restaurant_slug, r.nume AS restaurant_nume, l.id AS livrator_id
+  FROM users u
+  LEFT JOIN restaurante r ON r.id = u.restaurant_id
+  LEFT JOIN livratori l ON l.user_id = u.id
 `;
 
 const SELECT_PROFIL = `
@@ -78,6 +87,8 @@ export function amprentaCorp(corp) {
   return createHash("sha256").update(JSON.stringify(corp) ?? "").digest("hex");
 }
 
+// Stage 11: every query of an account goes through filtruComenzi(cont) (reguli/acces.js): an order outside the scope
+// is not found, so the route answers 404. The scope values are `?` parameters; the SQL text comes only from acces.js.
 function repoComenzi(pool) {
   async function cuIstoric(rows) {
     if (rows.length === 0) return [];
@@ -91,14 +102,22 @@ function repoComenzi(pool) {
     await conn.query("INSERT INTO istoric_comenzi (comanda_id, stare, la) VALUES ?", [istoric.map((e) => [comandaId, e.stare, new Date(e.la)])]);
   }
 
-  async function gaseste(id, userId) {
-    const [rows] = await pool.query(`${SELECT_COMANDA} WHERE c.id = ? AND c.user_id = ?`, [id, userId]);
+  async function gaseste(id, cont) {
+    const { where, params } = filtruComenzi(cont);
+    const [rows] = await pool.query(`${SELECT_COMANDA} WHERE c.id = ? AND ${where}`, [id, ...params]);
+    return (await cuIstoric(rows))[0] ?? null;
+  }
+
+  // After a change made by an account that was allowed to make it, the answer is the saved order
+  async function gasesteDupaModificare(id) {
+    const [rows] = await pool.query(`${SELECT_COMANDA} WHERE c.id = ?`, [id]);
     return (await cuIstoric(rows))[0] ?? null;
   }
 
   return {
-    async toate(userId) {
-      const [rows] = await pool.query(`${SELECT_COMANDA} WHERE c.user_id = ? ORDER BY c.id`, [userId]);
+    async toate(cont) {
+      const { where, params } = filtruComenzi(cont);
+      const [rows] = await pool.query(`${SELECT_COMANDA} WHERE ${where} ORDER BY c.id`, params);
       return cuIstoric(rows);
     },
     // All orders of all users, only for the courier rules (who is busy, who delivered less); never sent to a client
@@ -107,48 +126,74 @@ function repoComenzi(pool) {
       return cuIstoric(rows);
     },
     gaseste,
-    // `idempotenta` = { cheie, corp }: the key is saved in the same transaction as the order
-    async adauga(date, userId, idempotenta) {
+    // `cont` = the client placing the order (user_id comes only from the token); `idempotenta` = { cheie, corp }:
+    // the key is saved for this user in the same transaction as the order
+    async adauga(date, cont, idempotenta) {
       const id = await inTranzactie(pool, async (conn) => {
         const rand = randComanda(date, await idsDupaNume(conn, date));
-        const [rezultat] = await conn.query("INSERT INTO comenzi SET ?", [{ ...rand, user_id: userId }]);
+        const [rezultat] = await conn.query("INSERT INTO comenzi SET ?", [{ ...rand, user_id: cont.id }]);
         await scrieIstoric(conn, rezultat.insertId, date.istoric ?? []);
         if (idempotenta) {
-          await conn.query("INSERT INTO chei_idempotenta (cheie, amprenta, comanda_id) VALUES (?, ?, ?)", [idempotenta.cheie, amprentaCorp(idempotenta.corp), rezultat.insertId]);
+          await conn.query(
+            "INSERT INTO chei_idempotenta (user_id, cheie, amprenta, comanda_id) VALUES (?, ?, ?, ?)",
+            [cont.id, idempotenta.cheie, amprentaCorp(idempotenta.corp), rezultat.insertId],
+          );
         }
         return rezultat.insertId;
       });
-      return gaseste(id, userId);
+      return gaseste(id, cont);
     },
     // comenzi + istoric_comenzi change together, in one transaction (the row is locked until commit)
-    async modifica(id, schimbari, userId) {
+    async modifica(id, schimbari, cont) {
+      const { where, params } = filtruComenzi(cont);
       const gasita = await inTranzactie(pool, async (conn) => {
-        const [rows] = await conn.query("SELECT id FROM comenzi WHERE id = ? AND user_id = ? FOR UPDATE", [id, userId]);
+        const [rows] = await conn.query(`SELECT c.id FROM comenzi c WHERE c.id = ? AND ${where} FOR UPDATE`, [id, ...params]);
         if (rows.length === 0) return false;
         const rand = randComanda(schimbari, await idsDupaNume(conn, schimbari));
-        if (Object.keys(rand).length > 0) await conn.query("UPDATE comenzi SET ? WHERE id = ? AND user_id = ?", [rand, id, userId]);
+        if (Object.keys(rand).length > 0) await conn.query("UPDATE comenzi SET ? WHERE id = ?", [rand, id]);
         if (Array.isArray(schimbari.istoric)) await scrieIstoric(conn, id, schimbari.istoric);
         return true;
       });
-      return gasita ? gaseste(id, userId) : null;
+      return gasita ? gasesteDupaModificare(id) : null;
     },
-    async sterge(id, userId) {
-      const [rezultat] = await pool.query("DELETE FROM comenzi WHERE id = ? AND user_id = ?", [id, userId]);
+    async sterge(id, cont) {
+      const { where, params } = filtruComenzi(cont);
+      const [rezultat] = await pool.query(`DELETE c FROM comenzi c WHERE c.id = ? AND ${where}`, [id, ...params]);
       return rezultat.affectedRows > 0;
     },
   };
 }
 
-// Idempotency-Key of POST /comenzi, kept in chei_idempotenta (survives restarts, unlike the in-memory registry)
+// Idempotency-Key of POST /comenzi, kept in chei_idempotenta per user (survives restarts, unlike the in-memory registry)
 function repoChei(pool, comenzi) {
   return {
-    async cauta(cheie, corp, userId) {
-      const [rows] = await pool.query("SELECT amprenta, comanda_id FROM chei_idempotenta WHERE cheie = ?", [cheie]);
+    async cauta(cheie, corp, cont) {
+      const [rows] = await pool.query("SELECT amprenta, comanda_id FROM chei_idempotenta WHERE user_id = ? AND cheie = ?", [cont.id, cheie]);
       if (rows.length === 0) return null;
       if (rows[0].amprenta !== amprentaCorp(corp)) {
         throw conflict(`Cheia ${ANTET_CHEIE} a fost deja folosită pentru o altă comandă. Trimite o cheie nouă pentru o comandă nouă.`);
       }
-      return comenzi.gaseste(rows[0].comanda_id, userId);
+      return comenzi.gaseste(rows[0].comanda_id, cont);
+    },
+  };
+}
+
+// Stage 11: accounts. Register always creates a client (the column default); the hash leaves only through gasesteDupaEmail
+function repoUsers(pool) {
+  async function gaseste(id) {
+    const [rows] = await pool.query(`${SELECT_USER} WHERE u.id = ?`, [id]);
+    return rows.length ? mapUser(rows[0]) : null;
+  }
+
+  return {
+    gaseste,
+    async gasesteDupaEmail(email) {
+      const [rows] = await pool.query(`${SELECT_USER} WHERE u.email = ?`, [email]);
+      return rows.length ? { ...mapUser(rows[0]), parolaHash: rows[0].parola_hash } : null;
+    },
+    async adauga({ nume, email, parolaHash }) {
+      const [rezultat] = await pool.query("INSERT INTO users (nume, email, parola_hash) VALUES (?, ?, ?)", [nume, email, parolaHash]);
+      return gaseste(rezultat.insertId);
     },
   };
 }
@@ -260,11 +305,16 @@ function repoRecenzii(pool) {
     async exista(id) {
       return (await gaseste(id)) !== null;
     },
-    async adauga({ comandaId, restaurant, nota, text, creata }) {
+    // Stage 11: the author of a review, only for the ownership check (never sent by the API)
+    async autor(id) {
+      const [rows] = await pool.query("SELECT user_id FROM recenzii WHERE id = ?", [id]);
+      return rows.length ? rows[0].user_id : null;
+    },
+    async adauga({ userId, comandaId, restaurant, nota, text, creata }) {
       const restaurantId = await idRestaurant(pool, restaurant);
       const [rezultat] = await pool.query(
-        "INSERT INTO recenzii (comanda_id, restaurant_id, nota, text, created_at) VALUES (?, ?, ?, ?, ?)",
-        [comandaId, restaurantId, nota, text ?? "", new Date(creata ?? Date.now())],
+        "INSERT INTO recenzii (user_id, comanda_id, restaurant_id, nota, text, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        [userId, comandaId, restaurantId, nota, text ?? "", new Date(creata ?? Date.now())],
       );
       return gaseste(rezultat.insertId);
     },
@@ -365,6 +415,7 @@ function repoCategorii(pool) {
 export function creeazaStoreMariaDB(pool) {
   const comenzi = repoComenzi(pool);
   return {
+    users: repoUsers(pool),
     comenzi,
     cheiComenzi: repoChei(pool, comenzi),
     meniu: repoMeniu(pool),

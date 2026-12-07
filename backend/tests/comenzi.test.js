@@ -9,7 +9,7 @@ test("checker (S9-R2): GET, POST, GET /:id, PATCH, DELETE, apoi GET același id 
   const lista = await cerere("GET", "/comenzi");
   assert.equal(lista.status, 200);
   assert.ok(Array.isArray(lista.body));
-  assert.equal(lista.body.length, 6);
+  assert.equal(lista.body.length, 3, "Etapa 11: Ana vede doar comenzile ei (1-3)");
 
   const creata = await cerere("POST", "/comenzi", { preparat: "X", livrata: false, ...SAMPLE });
   assert.equal(creata.status, 201);
@@ -44,7 +44,7 @@ test("checker (S9-R3): POST {} și POST { preparat: \"\" } -> 400 cu { error }",
     assert.deepEqual(Object.keys(r.body), ["error"]);
     assert.match(r.body.error, /preparat/);
   }
-  assert.equal((await cerere("GET", "/comenzi")).body.length, 6);
+  assert.equal((await cerere("GET", "/comenzi")).body.length, 3);
 });
 
 test("comanda minimă e o comandă specială, cu valorile implicite pe care le așteaptă interfața", async (t) => {
@@ -99,10 +99,10 @@ test("un preparat din meniu primește prețul din meniu (cantitatea din „× n�
   assert.equal(patch.body.pret, 42);
 });
 
-test("comanda specială primește prețul la acceptare (PATCH)", async (t) => {
-  const { cerere } = await porneste(t);
+test("comanda specială primește prețul la acceptare (PATCH), de la restaurant", async (t) => {
+  const { cerere, ca } = await porneste(t);
   const { body } = await cerere("POST", "/comenzi", { preparat: "Pizza cu trufe", ...SAMPLE });
-  const acceptata = await cerere("PATCH", `/comenzi/${body.id}`, { stare: "acceptata", timpPreparare: 30, pret: 70, istoric: [...body.istoric, { stare: "acceptata", la: new Date().toISOString() }] });
+  const acceptata = await ca("restaurant")("PATCH", `/comenzi/${body.id}`, { stare: "acceptata", timpPreparare: 30, pret: 70, istoric: [...body.istoric, { stare: "acceptata", la: new Date().toISOString() }] });
   assert.equal(acceptata.status, 200);
   assert.equal(acceptata.body.pret, 70);
   assert.equal(acceptata.body.stare, "acceptata");
@@ -153,8 +153,8 @@ test("o comandă din coș (checkout.js) e acceptată cu toate câmpurile ei", as
 
 test("„Anulează”: comanda ștearsă, retrimisă fără id, revine cu un id nou și aceleași date", async (t) => {
   const { cerere } = await porneste(t);
-  const veche = (await cerere("GET", "/comenzi/5")).body;
-  assert.equal((await cerere("DELETE", "/comenzi/5")).status, 204);
+  const veche = (await cerere("GET", "/comenzi/1")).body;
+  assert.equal((await cerere("DELETE", "/comenzi/1")).status, 204);
   const corp = { ...veche };
   delete corp.id;
   const readusa = await cerere("POST", "/comenzi", corp);

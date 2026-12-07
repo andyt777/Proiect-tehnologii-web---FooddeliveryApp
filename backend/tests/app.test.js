@@ -52,6 +52,15 @@ test("CORS: răspunsul permite originea http://localhost:5173", async (t) => {
   assert.match(preflight.headers.get("access-control-allow-methods"), /PATCH/);
 });
 
+test("Etapa 11: sub /comenzi orice cale cere token (401 înainte de 404)", async (t) => {
+  const { cerere } = await porneste(t, { ca: null });
+  for (const cale of ["/comenzi", "/comenzi/1", "/comenzi/1/extra"]) {
+    const r = await cerere("GET", cale);
+    assert.equal(r.status, 401, cale);
+    assert.deepEqual(r.body, { error: "Autentificare necesară" });
+  }
+});
+
 test("fiecare aplicație pornește de la seed: modificările dintr-una nu apar în alta", async (t) => {
   const a = await porneste(t);
   const b = await porneste(t);

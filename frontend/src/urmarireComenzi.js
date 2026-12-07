@@ -1,6 +1,7 @@
 // Notificările din aplicație: cât timp clientul are comenzi în curs, Layout cere /comenzi la fiecare 10 secunde
 // (doar cât fila e vizibilă) și arată un mesaj când o comandă își schimbă starea (de exemplu, restaurantul a acceptat-o).
 // Logica de comparare e în notificari.js (pură, testată); aici sunt doar cronometrul, cererea și state-ul.
+// Etapa 11: urmărirea merge doar pentru un client autentificat (userId); la alt cont sau la ieșire pornește de la zero.
 import { useCallback, useEffect, useRef, useState } from "react"; // hook-urile React
 import { fetchComenzi } from "./api.js"; // GET /comenzi, prin singurul fișier cu fetch
 import { adaugaNotificari, areComenziActive, hartaStari, schimbariStare } from "./notificari.js"; // compararea a două citiri
@@ -10,14 +11,21 @@ export const INTERVAL_URMARIRE_MS = 10000; // cât de des întrebăm serverul
 const DURATA_NOTIFICARE_MS = 6000; // cât stă un mesaj pe ecran
 
 // Hook-ul folosit o singură dată, în Layout
-export function useUrmarireComenzi() { // fără parametri
+export function useUrmarireComenzi(userId = null) { // id-ul clientului autentificat (null = fără urmărire)
   const [notificari, setNotificari] = useState([]); // mesajele de pe ecran: [{ cheie, id, text }]
+  const [pentru, setPentru] = useState(userId); // contul căruia îi aparțin mesajele
+  if (pentru !== userId) { // alt cont: mesajele celui vechi dispar chiar în această randare
+    setPentru(userId);
+    setNotificari([]);
+  }
   const instantaneu = useRef(null); // ultima citire: Map id -> stare (null până la prima citire)
   const abonati = useRef(new Set()); // paginile care vor comenzile schimbate (lista de pe „/”, pagina comenzii)
   const versiune = useRef(0); // crește la fiecare schimbare făcută de client; o citire pornită înainte de ea e veche
 
   // Cronometrul: o citire la pornire, apoi la fiecare INTERVAL_URMARIRE_MS; fila ascunsă nu face cereri
-  useEffect(() => { // rulează o dată, la montarea Layout-ului
+  useEffect(() => { // rulează la montarea Layout-ului și la fiecare schimbare de cont
+    instantaneu.current = null; // citirile altui cont nu sunt o bază de comparație
+    if (userId === null) return; // vizitator sau alt rol: nimic de urmărit
     let oprit = false; // devine true la demontare
     let inCurs = false; // o singură cerere o dată
     async function verifica() { // o citire a listei
@@ -52,7 +60,7 @@ export function useUrmarireComenzi() { // fără parametri
       clearInterval(cronometru); // oprim cronometrul
       document.removeEventListener("visibilitychange", laVizibilitate); // și ascultătorul
     }; // sfârșitul cleanup-ului
-  }, []); // fără dependențe: o singură dată
+  }, [userId]); // din nou pentru fiecare cont
 
   // Fiecare mesaj dispare singur; cel mai vechi pleacă primul
   useEffect(() => { // rulează când se schimbă lista de mesaje

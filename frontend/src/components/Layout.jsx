@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react"; // useState: tema, sertarul, regiunea mesajelor; useEffect: derularea la schimbarea paginii
 import { Link, NavLink, Outlet, useLocation, useNavigate, useNavigationType } from "react-router-dom"; // navigarea fără reîncărcarea paginii
-import { Bike, Heart, House, Info, LayoutDashboard, Moon, ShoppingBag, Store, Sun, UserRound } from "lucide-react"; // iconițele navigației și ale butoanelor
+import { Bike, Heart, House, Info, LayoutDashboard, LogIn, LogOut, Moon, ShoppingBag, Store, Sun, UserPlus, UserRound } from "lucide-react"; // iconițele navigației și ale butoanelor
 import Logo from "./Logo.jsx"; // semnul Savoro
-import ComutatorRol from "./ComutatorRol.jsx"; // pachetul B: comutatorul de roluri (demo)
-import { ETICHETE_ROL, RUTE_ROL } from "../rol.js"; // textele și paginile rolurilor
+import { useAuth } from "../auth/AuthContext.jsx"; // Etapa 11: utilizatorul curent și ieșirea din cont
+import { ETICHETE_ROL, rutaPanou } from "../rol.js"; // textele și paginile rolurilor
 import CosDrawer from "./CosDrawer.jsx"; // sertarul coșului, disponibil pe toate paginile
 import { RegiuneToast, ToastConfirmare, ToastNotificari } from "./UndoToast.jsx"; // mesajele de jos
 import { useStareMagazin } from "../magazin.js"; // meniul, coșul, favoritele, livrarea, confirmarea
@@ -29,7 +29,7 @@ function temaInitiala() { // funcție apelată o singură dată, la prima randar
   return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"; // altfel, preferința sistemului de operare
 } // sfârșitul funcției
 
-// Pachetul B: iconița linkului fiecărui rol din navigație (clientul nu are link în plus)
+// Iconița linkului spre panoul rolului din navigație (clientul nu are link în plus)
 const ICONITE_ROL = { restaurant: Store, livrator: Bike, admin: LayoutDashboard }; // cheia = rolul
 
 // NavLink transmite isActive; linkul activ primește și clasa „active” (aria-current="page" îl pune NavLink singur)
@@ -41,8 +41,9 @@ export default function Layout() { // componenta layout-ului, folosită ca eleme
   const [tema, setTema] = useState(temaInitiala); // pasăm funcția (nu rezultatul): React o apelează doar la prima randare
   const [cosDeschis, setCosDeschis] = useState(false); // sertarul coșului e deschis?
   const [regiuneToast, setRegiuneToast] = useState(null); // elementul DOM al mesajelor de jos (pentru portalul din ComenziPage)
-  const magazin = useStareMagazin(); // starea comună a paginilor
-  const { notificari, inchideNotificare, noteazaComanda, laSchimbariComenzi } = useUrmarireComenzi(); // fluxul complet: urmărirea comenzilor în curs
+  const { user, logout } = useAuth(); // Etapa 11: contul curent (null = vizitator)
+  const magazin = useStareMagazin(user?.id ?? null); // starea comună a paginilor, cu datele contului curent
+  const { notificari, inchideNotificare, noteazaComanda, laSchimbariComenzi } = useUrmarireComenzi(user?.rol === "client" ? user.id : null); // fluxul complet: urmărirea comenzilor clientului
   const { pathname, hash, key } = useLocation(); // adresa curentă; key e nou la fiecare navigare, chiar spre aceeași adresă
   const tipNavigare = useNavigationType(); // „PUSH” (link), „REPLACE” sau „POP” (Înapoi / Înainte / prima încărcare)
   const navigate = useNavigate(); // navigare din cod (din sertarul gol)
@@ -71,13 +72,14 @@ export default function Layout() { // componenta layout-ului, folosită ca eleme
     } // sfârșitul try/catch
   } // sfârșitul funcției
 
-  // Pachetul B: alegerea unui rol din comutator duce direct la pagina lui
-  function handleRol(nou) { // primește rolul ales
-    magazin.setRol(nou); // starea comună (salvată în localStorage)
-    navigate(RUTE_ROL[nou]); // „/restaurant”, „/livrator”, „/admin” sau „/”
-  } // sfârșitul funcției
+  // Etapa 11: „Ieșire” șterge token-ul și duce la pagina de autentificare
+  function handleLogout() {
+    logout();
+    navigate("/login");
+  }
 
-  const IconitaRol = ICONITE_ROL[magazin.rol]; // undefined pentru client
+  const panou = rutaPanou(user?.rol); // „/restaurant”, „/livrator”, „/admin” sau null (client, vizitator)
+  const IconitaRol = ICONITE_ROL[user?.rol]; // undefined pentru client și vizitator
   const disponibil = !magazin.incarcareMeniu && !magazin.eroareMeniu; // meniul a sosit, deci știm ce e în coș
   const produseInCos = numarProduse(magazin.linii); // doar produsele care există în meniu
   const etichetaCos = disponibil ? `Coș: ${formatProduse(produseInCos)}` : "Coș (indisponibil momentan)"; // fără meniu nu spunem „0 produse”
@@ -97,10 +99,10 @@ export default function Layout() { // componenta layout-ului, folosită ca eleme
               <House size={22} aria-hidden="true" className={styles.navIcon} />{/* iconița, doar pe telefon */}
               Acasă{/* textul linkului */}
             </NavLink>
-            {IconitaRol && ( // pachetul B: pagina rolului demo ales (restaurant, livrator sau admin)
-              <NavLink to={RUTE_ROL[magazin.rol]} className={navClass}>{/* ex. „/restaurant” */}
+            {panou && IconitaRol && ( // Etapa 11: panoul rolului contului (restaurant, livrator sau admin)
+              <NavLink to={panou} className={navClass}>{/* ex. „/restaurant” */}
                 <IconitaRol size={22} aria-hidden="true" className={styles.navIcon} />{/* iconița rolului */}
-                {ETICHETE_ROL[magazin.rol]}{/* ex. „Restaurant” */}
+                {ETICHETE_ROL[user.rol]}{/* ex. „Restaurant” */}
               </NavLink>
             )}{/* sfârșitul randării condiționate */}
             <NavLink to="/favorite" className={navClass}>{/* preparatele salvate */}
@@ -115,17 +117,37 @@ export default function Layout() { // componenta layout-ului, folosită ca eleme
               Coș{/* textul linkului */}
               {disponibil && produseInCos > 0 && <span className="sr-only">: {formatProduse(produseInCos)}</span>}{/* numărul, pentru cititoarele de ecran */}
             </NavLink>
-            <NavLink to="/cont" className={navClass}>{/* fluxul complet: contul (nume, telefon, adrese) */}
-              <UserRound size={22} aria-hidden="true" className={styles.navIcon} />{/* iconița */}
-              Cont{/* textul linkului */}
-            </NavLink>
+            {user ? ( // Etapa 11: contul, doar după autentificare
+              <NavLink to="/cont" className={navClass}>{/* contul (nume, email, telefon, adrese) */}
+                <UserRound size={22} aria-hidden="true" className={styles.navIcon} />{/* iconița */}
+                Cont{/* textul linkului */}
+              </NavLink>
+            ) : ( // vizitatorul: autentificarea
+              <NavLink to="/login" className={navClass}>{/* pagina de autentificare */}
+                <LogIn size={22} aria-hidden="true" className={styles.navIcon} />{/* iconița */}
+                Autentificare{/* textul linkului */}
+              </NavLink>
+            )}{/* sfârșitul randării condiționate */}
             <NavLink to="/despre" className={navClass}>{/* pagina de prezentare */}
               <Info size={22} aria-hidden="true" className={styles.navIcon} />{/* iconița */}
               Despre{/* textul linkului */}
             </NavLink>
           </nav>
-          <div className={styles.actiuni}>{/* rolul, tema și coșul, în dreapta */}
-            <ComutatorRol rol={magazin.rol} onAlege={handleRol} />{/* pachetul B: comutatorul demo, cu nota „nu e securitate” */}
+          <div className={styles.actiuni}>{/* contul, tema și coșul, în dreapta */}
+            {user ? ( // Etapa 11: numele utilizatorului și ieșirea din cont
+              <>
+                <span className={styles.user} title={user.email}>{user.nume}<span className="sr-only">, autentificat ca {ETICHETE_ROL[user.rol] ?? user.rol}</span></span>
+                <button type="button" className={styles.logout} onClick={handleLogout} data-testid="logout">
+                  <LogOut size={18} aria-hidden="true" />
+                  <span className={styles.temaText}>Ieșire</span>
+                </button>
+              </>
+            ) : ( // vizitatorul: contul nou (autentificarea e în navigație)
+              <Link to="/register" className={styles.contNou}>
+                <UserPlus size={18} aria-hidden="true" />
+                <span className={styles.temaText}>Cont nou</span>
+              </Link>
+            )}{/* sfârșitul randării condiționate */}
             <button type="button" className={styles.temaBtn} onClick={handleTema} aria-pressed={tema === "dark"}>{/* comutator: anunță dacă modul întunecat e activ */}
               {tema === "dark" ? <Sun size={18} aria-hidden="true" /> : <Moon size={18} aria-hidden="true" />}{/* iconița depinde de tema curentă */}
               <span className={styles.temaText}>{tema === "dark" ? "Mod luminos" : "Mod întunecat"}</span>{/* pe telefon doar iconița; textul rămâne pentru cititoare */}

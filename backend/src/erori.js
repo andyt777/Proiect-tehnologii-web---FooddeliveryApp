@@ -17,3 +17,8 @@ export function negasit(message) {
 export function conflict(message) {
   return new HttpError(409, message);
 }
+
+// Stage 11: authenticated, but the role or the account may not do this
+export function interzis(message) {
+  return new HttpError(403, message);
+}

@@ -94,3 +94,10 @@
   .adresa { flex-direction: column; align-items: flex-start; } /* acțiunile, sub text */
   .form { padding: 18px; } /* foaia, mai compactă */
 }
+
+/* Etapa 11: datele contului de pe server (nume, email, rol), doar de citit */
+.contServer { margin-top: 28px; }
+.dateCont { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 0; }
+.dateCont dt { font-size: var(--t-14); color: var(--muted); }
+.dateCont dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.camp input[readonly] { background: var(--soft); border-style: dashed; }

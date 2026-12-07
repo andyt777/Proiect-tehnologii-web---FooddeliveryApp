@@ -1,4 +1,4 @@
--- Savoro schema, Stage 10
+-- Savoro schema, Stage 10 + Stage 11 (accounts, roles, ownership)
 -- Runs automatically on the first start of the MariaDB container
 -- (mounted into /docker-entrypoint-initdb.d by docker-compose.yml, only while the volume is empty).
 -- Reset to this data: docker compose down -v, then docker compose up -d.
@@ -20,18 +20,9 @@ DROP TABLE IF EXISTS livratori;
 DROP TABLE IF EXISTS meniu;
 DROP TABLE IF EXISTS program_restaurant;
 DROP TABLE IF EXISTS profiluri_restaurante;
+DROP TABLE IF EXISTS users;
 DROP TABLE IF EXISTS restaurante;
 DROP TABLE IF EXISTS categorii;
-DROP TABLE IF EXISTS users;
-
--- Stage 10: only the demo user; accounts and roles come in Stage 11
-CREATE TABLE users (
-  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  nume VARCHAR(100) NOT NULL,
-  email VARCHAR(255) NOT NULL UNIQUE,
-  parola_hash VARCHAR(255) NOT NULL,
-  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-) ENGINE = InnoDB;
 
 CREATE TABLE categorii (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -47,6 +38,22 @@ CREATE TABLE restaurante (
   CONSTRAINT fk_restaurante_categorie
     FOREIGN KEY (categorie_id) REFERENCES categorii (id) ON DELETE SET NULL,
   INDEX idx_restaurante_categorie (categorie_id)
+) ENGINE = InnoDB;
+
+-- Stage 11: accounts. The password is stored only as a bcrypt hash; the role lives on the account.
+-- POST /auth/register always creates a client; restaurant_id links a 'restaurant' account to its restaurant,
+-- and livratori.user_id links a 'livrator' account to its courier row.
+CREATE TABLE users (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  nume VARCHAR(100) NOT NULL,
+  email VARCHAR(255) NOT NULL UNIQUE,
+  parola_hash VARCHAR(255) NOT NULL,
+  rol ENUM('client', 'restaurant', 'livrator', 'admin') NOT NULL DEFAULT 'client',
+  restaurant_id INT UNSIGNED NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_users_restaurant
+    FOREIGN KEY (restaurant_id) REFERENCES restaurante (id) ON DELETE SET NULL,
+  INDEX idx_users_restaurant (restaurant_id)
 ) ENGINE = InnoDB;
 
 -- Optional profile (GET /restaurante lists only restaurants that have one)
@@ -92,7 +99,11 @@ CREATE TABLE livratori (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   nume VARCHAR(60) NOT NULL UNIQUE,
   online BOOLEAN NOT NULL DEFAULT FALSE,
-  activ BOOLEAN NOT NULL DEFAULT TRUE
+  activ BOOLEAN NOT NULL DEFAULT TRUE,
+  -- Stage 11: the 'livrator' account of this courier (at most one)
+  user_id INT UNSIGNED NULL UNIQUE,
+  CONSTRAINT fk_livratori_user
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE SET NULL
 ) ENGINE = InnoDB;
 
 -- The entity table (tw.json "resource": "comenzi"): title = preparat, done = livrata
@@ -147,14 +158,17 @@ CREATE TABLE istoric_comenzi (
   INDEX idx_istoric_comanda (comanda_id)
 ) ENGINE = InnoDB;
 
--- One review per delivered order
+-- One review per delivered order; user_id = the author (the client of the order), never sent by the API
 CREATE TABLE recenzii (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
   comanda_id INT UNSIGNED NOT NULL UNIQUE,
   restaurant_id INT UNSIGNED NOT NULL,
   nota TINYINT UNSIGNED NOT NULL CHECK (nota BETWEEN 1 AND 5),
   text VARCHAR(500) NOT NULL DEFAULT '',
   created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  CONSTRAINT fk_recenzii_user
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
   CONSTRAINT fk_recenzii_comanda
     FOREIGN KEY (comanda_id) REFERENCES comenzi (id) ON DELETE CASCADE,
   CONSTRAINT fk_recenzii_restaurant
@@ -162,13 +176,18 @@ CREATE TABLE recenzii (
   INDEX idx_recenzii_restaurant (restaurant_id)
 ) ENGINE = InnoDB;
 
--- Idempotency-Key of POST /comenzi: the same key + same body returns the order created the first time
+-- Idempotency-Key of POST /comenzi: the same key + same body returns the order created the first time.
+-- Stage 11: keys are per user, so another account reusing a key gets its own new order, never someone else's.
 CREATE TABLE chei_idempotenta (
-  cheie VARCHAR(200) PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  cheie VARCHAR(200) NOT NULL,
   -- SHA-256 of the request body: a repeated key with another body is refused (409)
   amprenta CHAR(64) NOT NULL,
   comanda_id INT UNSIGNED NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, cheie),
+  CONSTRAINT fk_chei_user
+    FOREIGN KEY (user_id) REFERENCES users (id) ON DELETE CASCADE,
   CONSTRAINT fk_chei_comanda
     FOREIGN KEY (comanda_id) REFERENCES comenzi (id) ON DELETE CASCADE,
   INDEX idx_chei_comanda (comanda_id)
@@ -178,14 +197,20 @@ CREATE TABLE chei_idempotenta (
 
 INSERT INTO categorii (id, nume) VALUES (1, 'Pizza'), (2, 'Burgers'), (3, 'Asian');
 
--- Stage 10: demo user; authentication comes in Stage 11 (the password is not used yet)
-INSERT INTO users (id, nume, email, parola_hash)
-VALUES (1, 'Utilizator Demo', 'demo@savoro.local', 'not-set-until-s11');
-
 INSERT INTO restaurante (id, slug, nume, categorie_id) VALUES
   (1, 'pizzeria-napoli', 'Pizzeria Napoli', 1),
   (2, 'burger-van', 'Burger Van', 2),
   (3, 'sushi-kyo', 'Sushi Kyo', 3);
+
+-- Stage 11: demo accounts, the same password for all: parola123 (bcrypt hash, cost 10; the same in
+-- backend/src/data/conturiDemo.js). Generated in backend/ with:
+-- node -e "import('bcryptjs').then(b => console.log(b.default.hashSync('parola123', 10)))"
+INSERT INTO users (id, nume, email, parola_hash, rol, restaurant_id) VALUES
+  (1, 'Ana Demo', 'ana@savoro.local', '$2b$10$0r7sWmx9r5QPjoj2ajsyO.syWK0lnxnkm8i.qy5Rvco..0LIuSoeS', 'client', NULL),
+  (2, 'Bogdan Demo', 'bogdan@savoro.local', '$2b$10$0r7sWmx9r5QPjoj2ajsyO.syWK0lnxnkm8i.qy5Rvco..0LIuSoeS', 'client', NULL),
+  (3, 'Pizzeria Napoli', 'restaurant@savoro.local', '$2b$10$0r7sWmx9r5QPjoj2ajsyO.syWK0lnxnkm8i.qy5Rvco..0LIuSoeS', 'restaurant', 1),
+  (4, 'Andrei Livrator', 'livrator@savoro.local', '$2b$10$0r7sWmx9r5QPjoj2ajsyO.syWK0lnxnkm8i.qy5Rvco..0LIuSoeS', 'livrator', NULL),
+  (5, 'Admin Demo', 'admin@savoro.local', '$2b$10$0r7sWmx9r5QPjoj2ajsyO.syWK0lnxnkm8i.qy5Rvco..0LIuSoeS', 'admin', NULL);
 
 INSERT INTO meniu (id, restaurant_id, categorie_id, preparat, pret) VALUES
   ('p1', 1, 1, 'Pizza Margherita', 42),
@@ -198,12 +223,14 @@ INSERT INTO meniu (id, restaurant_id, categorie_id, preparat, pret) VALUES
   ('p8', 3, 3, 'Ramen cu porc', 44),
   ('p9', 3, 3, 'Gyoza cu legume (6 buc.)', 28);
 
-INSERT INTO livratori (id, nume, online, activ) VALUES
-  (1, 'Andrei (livrator demo)', FALSE, TRUE),
-  (2, 'Ioana (livrator demo)', FALSE, TRUE),
-  (3, 'Mihai (livrator demo)', FALSE, TRUE);
+-- Courier 1 is the 'livrator' demo account (user 4)
+INSERT INTO livratori (id, nume, online, activ, user_id) VALUES
+  (1, 'Andrei (livrator demo)', FALSE, TRUE, 4),
+  (2, 'Ioana (livrator demo)', FALSE, TRUE, NULL),
+  (3, 'Mihai (livrator demo)', FALSE, TRUE, NULL);
 
--- Delivered orders: stare 'livrata', cash collected; pickup orders have no delivery step (NULL)
+-- Delivered orders: stare 'livrata', cash collected; pickup orders have no delivery step (NULL).
+-- Stage 11: orders 1-3 belong to Ana (user 1), 4-6 to Bogdan (user 2), so the separation can be shown.
 INSERT INTO comenzi
   (id, user_id, restaurant_id, categorie_id, preparat, livrata, livrare, stare, livrare_stare, pret, speciala,
    plata_metoda, plata_stare, created_at)
@@ -214,11 +241,11 @@ VALUES
    'numerar', 'platita', NOW(3) - INTERVAL 5 HOUR),
   (3, 1, 3, 3, 'Platou sushi (12 buc.)', FALSE, 'ridicare', 'plasata', NULL, 65, FALSE,
    'numerar', 'neplatita', NOW(3) - INTERVAL 4 HOUR),
-  (4, 1, 3, 3, 'Ramen cu porc', TRUE, 'express', 'livrata', 'livrata', 44, FALSE,
+  (4, 2, 3, 3, 'Ramen cu porc', TRUE, 'express', 'livrata', 'livrata', 44, FALSE,
    'numerar', 'platita', NOW(3) - INTERVAL 3 HOUR),
-  (5, 1, 1, 1, 'Pizza Diavola × 2', FALSE, 'standard', 'plasata', 'neasignata', 96, FALSE,
+  (5, 2, 1, 1, 'Pizza Diavola × 2', FALSE, 'standard', 'plasata', 'neasignata', 96, FALSE,
    'numerar', 'neplatita', NOW(3) - INTERVAL 2 HOUR),
-  (6, 1, 2, 2, 'Burger vegetarian', TRUE, 'ridicare', 'livrata', NULL, 36, FALSE,
+  (6, 2, 2, 2, 'Burger vegetarian', TRUE, 'ridicare', 'livrata', NULL, 36, FALSE,
    'numerar', 'platita', NOW(3) - INTERVAL 1 HOUR);
 
 INSERT INTO istoric_comenzi (comanda_id, stare, la)

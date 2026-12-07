@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from "react"; // useState: câmpurile și mesajele; useRef: focus; useEffect: focus la deschidere
 import { MapPin, Pencil, Plus, Trash2 } from "lucide-react"; // iconițele paginii
-import { useMagazin } from "../magazin.js"; // starea comună: profilul (salvat în localStorage de Layout)
+import { useAuth } from "../auth/AuthContext.jsx"; // Etapa 11: contul de pe server (nume, email, rol)
+import { useMagazin } from "../magazin.js"; // starea comună: profilul (salvat în localStorage de Layout, pe contul curent)
+import { ETICHETE_ROL } from "../rol.js"; // textul rolului
 import { ADRESE_MAXIME, ADRESA_MAX, ETICHETA_MAX, NUME_MAX, adaugaAdresa, alegeImplicita, editeazaAdresa, salveazaContact, stergeAdresa, valideazaAdresa, valideazaContact } from "../profil.js"; // logica pură a contului
 import styles from "./ContPage.module.css"; // stilurile paginii (CSS Modules)
 
 // Fluxul complet: /cont, datele clientului folosite la plasare (nume, telefon, adrese salvate, adresa implicită).
-// Nu e un cont real: fără parolă și fără server; totul stă în localStorage, doar în acest browser.
-export default function ContPage() { // componenta rutei /cont
+// Etapa 11: numele și emailul vin din contul de pe server (doar de citit aici); telefonul și adresele stau în acest
+// browser, separat pentru fiecare cont (cheia „profil:<id>”, vezi stocare.js).
+export default function ContPage() { // componenta rutei /cont (privată: ProtectedRoute)
+  const { user } = useAuth(); // contul autentificat
   const { profil, setProfil } = useMagazin(); // profilul și funcția care îl schimbă
   const titluRef = useRef(null); // titlul paginii
   const adreseTitluRef = useRef(null); // titlul „Adrese salvate”, primește focus când butonul apăsat dispare
@@ -58,10 +62,19 @@ export default function ContPage() { // componenta rutei /cont
   return ( // JSX-ul paginii
     <div className={`wrap ${styles.pagina}`}>{/* containerul centrat */}
       <h1 className={`titlu-focus ${styles.titlu}`} ref={titluRef} tabIndex={-1}>Contul tău</h1>{/* tabIndex -1: focus doar din cod */}
-      <p className={styles.intro}>Datele de aici completează coșul la plasare. Stau doar în acest browser: nu există parolă sau cont pe server.</p>{/* ce este și ce nu este */}
+      <p className={styles.intro}>Numele și emailul sunt ale contului tău. Telefonul și adresele completează coșul la plasare și stau doar în acest browser, pentru acest cont.</p>{/* ce este și ce nu este */}
+
+      <section className={styles.contServer} aria-labelledby="cont-date-titlu">{/* Etapa 11: datele contului de pe server */}
+        <h2 id="cont-date-titlu" className="sr-only">Datele contului</h2>
+        <dl className={styles.dateCont}>
+          <div><dt>Nume</dt><dd>{user.nume}</dd></div>
+          <div><dt>Email</dt><dd>{user.email}</dd></div>
+          <div><dt>Rol</dt><dd>{ETICHETE_ROL[user.rol] ?? user.rol}{user.restaurant ? `, ${user.restaurant.nume}` : ""}</dd></div>
+        </dl>
+      </section>
 
       <div className={styles.grila}>{/* contactul și adresele */}
-        <FormularContact profil={profil} onSalveaza={(valori) => setProfil((p) => salveazaContact(p, valori))} />{/* numele și telefonul */}
+        <FormularContact profil={profil} numeCont={user.nume} onSalveaza={(valori) => setProfil((p) => salveazaContact(p, valori))} />{/* numele (din cont) și telefonul */}
 
         <section className={styles.sectiune} aria-labelledby="cont-adrese-titlu">{/* adresele */}
           <h2 id="cont-adrese-titlu" className={`titlu-focus ${styles.sectiuneTitlu}`} ref={adreseTitluRef} tabIndex={-1}>Adrese salvate</h2>{/* titlul secțiunii */}
@@ -115,9 +128,10 @@ export default function ContPage() { // componenta rutei /cont
   ); // sfârșitul JSX-ului
 } // sfârșitul componentei
 
-// Numele și telefonul: formular controlat, validat cu valideazaContact (aceleași reguli ca în coș)
-function FormularContact({ profil, onSalveaza }) { // profilul curent și funcția de salvare
-  const [nume, setNume] = useState(profil.nume); // numele din câmp
+// Numele și telefonul: formular controlat, validat cu valideazaContact (aceleași reguli ca în coș).
+// Etapa 11: numele e cel din cont, doar de citit; se salvează în profil ca nume de contact pentru coș.
+function FormularContact({ profil, numeCont, onSalveaza }) { // profilul curent, numele contului și funcția de salvare
+  const nume = numeCont; // numele din cont
   const [telefon, setTelefon] = useState(profil.telefon); // telefonul din câmp
   const [problema, setProblema] = useState(null); // { camp, mesaj } sau null
   const [salvat, setSalvat] = useState(""); // confirmarea
@@ -144,7 +158,8 @@ function FormularContact({ profil, onSalveaza }) { // profilul curent și funcț
       <form className={styles.form} onSubmit={handleSubmit} noValidate>{/* noValidate: mesajele sunt cele din cod */}
         <div className={styles.camp}>{/* numele */}
           <label htmlFor="cont-nume">Nume</label>{/* eticheta */}
-          <input id="cont-nume" ref={numeRef} type="text" value={nume} onChange={(e) => setNume(e.target.value)} autoComplete="name" maxLength={NUME_MAX} aria-invalid={problema?.camp === "nume"} aria-describedby={problema?.camp === "nume" ? "cont-eroare" : undefined} />{/* câmp controlat */}
+          <input id="cont-nume" ref={numeRef} type="text" value={nume} readOnly autoComplete="name" maxLength={NUME_MAX} aria-invalid={problema?.camp === "nume"} aria-describedby={`cont-nume-indiciu${problema?.camp === "nume" ? " cont-eroare" : ""}`} />{/* Etapa 11: din cont, doar de citit */}
+          <span id="cont-nume-indiciu" className={styles.indicatie}>Numele contului; îl folosim și ca nume de contact la livrare.</span>
         </div>
         <div className={styles.camp}>{/* telefonul */}
           <label htmlFor="cont-telefon">Telefon</label>{/* eticheta */}

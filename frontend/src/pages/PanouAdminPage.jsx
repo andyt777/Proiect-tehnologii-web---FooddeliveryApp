@@ -31,7 +31,7 @@ const FILE = [
   { id: "clienti", titlu: "Clienți" },
 ];
 
-// Pachetul B: pagina /admin (rolul demo Admin): toate comenzile cu cele trei stări, filtre, întârzieri,
+// Pachetul B: pagina /admin (Etapa 11: doar contul cu rolul Admin): toate comenzile cu cele trei stări, filtre, întârzieri,
 // asignarea manuală a livratorului, anularea, indicatorii din `istoric` și jurnalul de evenimente.
 export default function PanouAdminPage() {
   return <PoartaRol rol="admin" titlu="Panoul de administrare"><PanouAdmin /></PoartaRol>;
@@ -205,7 +205,7 @@ function PanouAdmin() {
     <div className={`wrap ${styles.pagina}`}>
       <h1 ref={titluRef} tabIndex={-1} className={`titlu-focus ${styles.titlu}`}>Panoul de administrare</h1>
       <p className={styles.intro}>Toate comenzile, cu starea comenzii, a livrării și a plății. Lista se actualizează singură la 10 secunde.</p>
-      <p className={styles.nota}>Rolul Admin e un comutator demo, nu un cont: serverul verifică regulile comenzilor, dar nu și cine face modificarea.</p>
+      <p className={styles.nota}>Pagina e doar pentru contul de admin; serverul verifică rolul la fiecare cerere, nu doar această pagină.</p>
       {eroare && <p className={styles.indiciu} role="status">Ultima actualizare a eșuat ({eroare}). Încercăm din nou în câteva secunde.</p>}
 
       <FilePanou prefix="admin" eticheta="Secțiunile panoului" file={FILE} activa={fila} onAlege={setFila} />

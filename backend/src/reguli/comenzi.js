@@ -5,8 +5,9 @@
 // serverul calculează singur rezultatul unei schimbări, cu regulile din stari.js, plata.js și livrare.js,
 // iar valorile trimise de client trebuie să se potrivească cu el (altfel 409). Istoricul îl scrie doar serverul.
 import { ISTORIC_MAXIM, RESTAURANTE } from "../constants.js";
-import { cerereGresita, conflict } from "../erori.js";
-import { aplicaPasLivrare, mesajPasLivrare, verificaLivratorAsignabil } from "./livrare.js";
+import { cerereGresita, conflict, interzis } from "../erori.js";
+import { ETICHETE_ROL, acelasiId } from "./acces.js";
+import { aplicaPasLivrare, mesajPasLivrare, poateAvansaLivrarea, verificaLivratorAsignabil } from "./livrare.js";
 import { aceeasiPlata, plataComanda, plataInitiala } from "./plata.js";
 import {
   arePretValid, aplicaTranzitie, comutaLivrata, curataMotiv, esteRidicare, esteTimpPreparareValid, etichetaPas, istoricComanda,
@@ -76,15 +77,20 @@ function stareCeruta(cerere, comanda, din) {
   return din === "livrata" ? stareInainteDeLivrare(istoricComanda(comanda)) : din;
 }
 
-function tranzitie(comanda, din, tinta, cerere, acum) {
+function tranzitie(comanda, din, tinta, cerere, acum, actor) {
   if (din === "livrata") {
     const inapoi = stareInainteDeLivrare(istoricComanda(comanda));
     if (tinta !== inapoi) throw conflict(`Comanda e livrată: se poate doar debifa „Livrată”, iar atunci revine în „${etichetaPas(inapoi, esteRidicare(comanda))}”.`);
+    verificaBifaLivrata(comanda, actor, false);
     return comutaLivrata(comanda, acum);
   }
   // Bifa „Livrată” de pe „/” e o scurtătură manuală permisă din orice stare nelivrată, exact ca în interfață
-  if (tinta === "livrata") return comutaLivrata(comanda, acum);
+  if (tinta === "livrata") {
+    verificaBifaLivrata(comanda, actor, true);
+    return comutaLivrata(comanda, acum);
+  }
   if (!poateTrece(comanda, tinta)) throw conflict(mesajTranzitie(comanda, tinta));
+  verificaTranzitieRol(comanda, tinta, actor);
   if ((tinta === "anulata" || tinta === "respinsa") && !curataMotiv(cerere.motiv)) {
     throw cerereGresita(`motiv este obligatoriu când comanda e ${tinta === "anulata" ? "anulată" : "respinsă"}: spune pe scurt de ce.`);
   }
@@ -111,16 +117,67 @@ function verificaPotrivire(cerere, finala) {
   if (Object.hasOwn(cerere, "motiv") && curataMotiv(cerere.motiv) !== curataMotiv(finala.motiv)) throw conflict("motiv se trimite doar la anulare sau respingere.");
 }
 
+// --- Stage 11: what each role may change (actor = { rol, livratorId }, from the token; undefined = no role check) ---
+// 403 = the change exists, but not for this role (or not on this order); 409 = the change is impossible for everyone now.
+
+const CAMPURI_CONTINUT = Object.freeze(["preparat", "restaurant", "livrare", "adresa", "contact", "programataLa", "cupon", "reducere", "creata"]);
+
+function acelasiCamp(a, b) {
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+}
+
+function esteAlLui(comanda, actor) {
+  return actor.rol === "livrator" && acelasiId(livratorComanda(comanda), actor.livratorId);
+}
+
+function verificaTranzitieRol(comanda, tinta, actor) {
+  if (!actor || actor.rol === "admin") return;
+  if (!poateTrece(comanda, tinta, actor.rol)) {
+    throw interzis(`Rolul ${ETICHETE_ROL[actor.rol] ?? actor.rol} nu poate trece comanda în „${etichetaPas(tinta, esteRidicare(comanda))}”.`);
+  }
+  if (actor.rol === "livrator" && !esteAlLui(comanda, actor)) throw interzis("Doar livratorul asignat poate avansa această comandă.");
+}
+
+// Bifa „Livrată” (scurtătura de pe „/”) e a clientului; restaurantul o folosește doar la ridicare (gata -> predată),
+// livratorul doar la predarea propriei curse. Debifarea rămâne doar la client și la admin.
+function verificaBifaLivrata(comanda, actor, bifeaza) {
+  if (!actor || actor.rol === "admin" || actor.rol === "client") return;
+  if (bifeaza && actor.rol === "restaurant" && poateTrece(comanda, "livrata", "restaurant")) return;
+  if (bifeaza && actor.rol === "livrator" && poateTrece(comanda, "livrata", "livrator") && esteAlLui(comanda, actor)) return;
+  throw interzis(bifeaza ? `Rolul ${ETICHETE_ROL[actor.rol] ?? actor.rol} nu poate marca acum comanda „Livrată”.` : "Doar clientul poate debifa „Livrată”.");
+}
+
+function verificaContinut(existenta, libere, actor) {
+  if (!actor || actor.rol === "admin" || actor.rol === "client") return;
+  const schimbate = CAMPURI_CONTINUT.filter((camp) => Object.hasOwn(libere, camp) && !acelasiCamp(libere[camp], existenta[camp]));
+  if (schimbate.length > 0) throw interzis(`Doar clientul care a plasat comanda poate schimba: ${schimbate.join(", ")}.`);
+}
+
+// Pașii livrării: livratorul își ia o cursă liberă (asignata cu propriul id) și își duce doar cursele lui; adminul face orice pas
+function verificaPasLivrareRol(comanda, pasNou, cerere, actor) {
+  if (!actor || actor.rol === "admin") return;
+  if (actor.rol !== "livrator") throw interzis("Pașii livrării îi fac livratorul și adminul.");
+  if (pasNou === "asignata") {
+    if (!acelasiId(cerere.livratorId, actor.livratorId)) throw interzis("Un livrator își poate lua doar lui o cursă.");
+    return;
+  }
+  if (!esteAlLui(comanda, actor)) throw interzis("Doar livratorul asignat poate schimba pașii acestei curse.");
+}
+
 // Schimbările unui PATCH, după regulile serverului. `schimbari` = câmpurile validate (lista albă).
 // `istoric` trimis de client e ignorat: serverul adaugă singur o intrare { stare, la } la fiecare schimbare de stare.
 // Întoarce câmpurile de salvat; aruncă 409 pentru o tranziție nepermisă și 400 pentru un detaliu lipsă (motiv, timp, preț).
-export function modificareComanda(existenta, schimbari, { acum = new Date(), livratori = [] } = {}) {
+export function modificareComanda(existenta, schimbari, { acum = new Date(), livratori = [], actor } = {}) {
   const cerere = { ...schimbari };
   delete cerere.istoric;
   const libere = Object.fromEntries(Object.entries(cerere).filter(([camp]) => !CAMPURI_CICLU.includes(camp)));
   const din = stareComanda(existenta);
   const tinta = stareCeruta(cerere, existenta, din);
   let rezultat = {};
+
+  // Stage 11: prețul îl pune serverul (meniu) sau restaurantul la acceptarea unei comenzi speciale; de la alte roluri se ignoră
+  if (actor && actor.rol !== "admin" && !(actor.rol === "restaurant" && tinta === "acceptata")) delete libere.pret;
+  verificaContinut(existenta, libere, actor);
 
   // Etapa 10 (editarea din pagina de detaliu): ce s-a comandat și de unde se schimbă doar cât restaurantul nu a acceptat
   const schimbaContinutul = ["preparat", "restaurant"].some((camp) => Object.hasOwn(libere, camp) && libere[camp] !== existenta[camp]);
@@ -134,10 +191,11 @@ export function modificareComanda(existenta, schimbari, { acum = new Date(), liv
   }
   const baza = { ...existenta, ...libere, ...rezultat };
 
-  if (tinta !== din) rezultat = { ...rezultat, ...tranzitie(baza, din, tinta, cerere, acum) };
+  if (tinta !== din) rezultat = { ...rezultat, ...tranzitie(baza, din, tinta, cerere, acum, actor) };
 
   if (Object.hasOwn(cerere, "livrareStare") && cerere.livrareStare !== pasLivrareComanda({ ...baza, ...rezultat })) {
-    if (tinta !== din) throw conflict(mesajPasLivrare(baza, cerere.livrareStare));
+    if (tinta !== din || !poateAvansaLivrarea(baza, cerere.livrareStare)) throw conflict(mesajPasLivrare(baza, cerere.livrareStare));
+    verificaPasLivrareRol(baza, cerere.livrareStare, cerere, actor);
     rezultat = { ...rezultat, ...aplicaPasLivrare(baza, cerere.livrareStare, acum, { livratorId: cerere.livratorId }) };
     if (rezultat.livrareStare === "asignata") verificaLivratorAsignabil(livratori.find((l) => String(l.id) === String(rezultat.livratorId)));
   }

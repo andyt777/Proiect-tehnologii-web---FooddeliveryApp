@@ -8,19 +8,48 @@ export const API_URL = (import.meta.env?.VITE_API_URL || "http://localhost:3001"
 
 export const TIMP_MAXIM_MS = 8000; // după atâtea milisecunde renunțăm la cerere (serverul blocat nu ține pagina în „Se încarcă” la nesfârșit)
 
+// Etapa 11: token-ul sesiunii stă în localStorage, ca să rămână după reîncărcarea paginii.
+// Compromis: orice script care ajunge să ruleze în pagină îl poate citi; aplicațiile reale preferă un cookie httpOnly.
+export const TOKEN_KEY = "savoro_token";
+
+export function getToken() {
+  try {
+    return globalThis.localStorage?.getItem(TOKEN_KEY) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function setToken(token) {
+  try {
+    if (token) globalThis.localStorage?.setItem(TOKEN_KEY, token);
+    else globalThis.localStorage?.removeItem(TOKEN_KEY);
+  } catch {
+    // fără localStorage, sesiunea ține doar cât e deschisă pagina
+  }
+}
+
+// AuthProvider înregistrează aici ieșirea din cont, apelată când serverul respinge token-ul (401)
+let onUnauthorized = () => {};
+export function setUnauthorizedHandler(fn) {
+  onUnauthorized = typeof fn === "function" ? fn : () => {};
+}
+
 // Etapa 7: funcția comună. Trimite JSON, verifică răspunsul și întoarce corpul lui (null la 204 No Content).
 // options = ce primește fetch (method, body, headers); timpMaxim e opțional: testele îl scurtează.
 export async function request(path, options = {}, timpMaxim = TIMP_MAXIM_MS) { // path = „/comenzi”, „/comenzi/3” etc.
   const controller = new AbortController(); // ne permite să oprim cererea din afară
   const timer = setTimeout(() => controller.abort(), timpMaxim); // după timpMaxim, cererea e anulată
+  const token = getToken(); // Etapa 11: token-ul sesiunii (null pentru un vizitator)
   try { // orice eroare de mai jos ajunge în catch, unde o traducem pentru utilizator
     const res = await fetch(`${API_URL}${path}`, { // singurul `fetch` din aplicație
       ...options, // copiem ce a cerut apelantul: metoda și corpul cererii
-      headers: { "Content-Type": "application/json", ...options.headers }, // corpul e JSON; apelantul poate adăuga alte antete
+      headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers }, // corpul e JSON; Etapa 11: token-ul pleacă automat; apelantul poate adăuga alte antete
       signal: controller.signal, // semnalul leagă cererea de controller (timeout)
     }); // sfârșitul opțiunilor
     if (!res.ok) { // fetch nu aruncă la 404/500: verificăm noi codul HTTP
       const body = await res.json().catch(() => ({})); // Etapa 9: serverul trimite { error: "..." }; un corp care nu e JSON nu ne oprește
+      if (res.status === 401 && token && !path.startsWith("/auth/")) onUnauthorized(); // Etapa 11: token expirat sau invalid pe o rută protejată: ieșire din cont
       throw new Error(body.error || `Eroare server: ${res.status}`); // mesajul serverului, altfel codul
     } // sfârșitul if
     return res.status === 204 ? null : await res.json(); // 204 nu are corp (res.json() ar arunca); altfel corpul, din JSON în valoare JavaScript
@@ -144,4 +173,17 @@ export function deleteLivrator(id) {
 // Etapa 10: GET /categorii, lista comună de categorii ({ id, nume }), ordonată după nume
 export function fetchCategorii(timpMaxim) {
   return cereLista("/categorii", timpMaxim);
+}
+
+// Etapa 11: autentificarea. Câmpurile (nume, email, parola) sunt cele din ghidul cursului.
+export function login(email, parola) {
+  return request("/auth/login", { method: "POST", body: JSON.stringify({ email, parola }) });
+}
+
+export function register(nume, email, parola) {
+  return request("/auth/register", { method: "POST", body: JSON.stringify({ nume, email, parola }) });
+}
+
+export function fetchMe() {
+  return request("/auth/me");
 }

@@ -3,7 +3,7 @@
 // Sub Node, import.meta.env nu există; api.js folosește `import.meta.env?.VITE_API_URL`, deci cade pe adresa implicită.
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { API_URL, TIMP_MAXIM_MS, fetchCategorii, createComanda, dispatchComanda, createLivrator, createPreparat, deleteLivrator, deletePreparat, fetchRestaurante, salveazaProfilRestaurant, updatePreparat, createRecenzie, deleteComanda, fetchComanda, fetchComenzi, fetchLivratori, fetchMeniu, fetchRecenzii, request, updateComanda, updateLivrator } from "../src/api.js";
+import { API_URL, TIMP_MAXIM_MS, TOKEN_KEY, fetchMe, getToken, login, register, setToken, setUnauthorizedHandler, fetchCategorii, createComanda, dispatchComanda, createLivrator, createPreparat, deleteLivrator, deletePreparat, fetchRestaurante, salveazaProfilRestaurant, updatePreparat, createRecenzie, deleteComanda, fetchComanda, fetchComenzi, fetchLivratori, fetchMeniu, fetchRecenzii, request, updateComanda, updateLivrator } from "../src/api.js";
 
 const fetchOriginal = globalThis.fetch;
 afterEach(() => {
@@ -381,4 +381,89 @@ test("Etapa 10: fetchCategorii cere GET /categorii și întoarce lista { id, num
   assert.equal(apeluri[0].url, "http://localhost:3001/categorii");
   fetchInregistrat(raspuns({ nu: "listă" }));
   await assert.rejects(fetchCategorii(), /Răspuns neașteptat/);
+});
+
+// --- Etapa 11: token-ul în localStorage, antetul Authorization și ieșirea din cont la 401 ---
+
+// Sub Node nu există localStorage: un înlocuitor în memorie, pus doar pe durata testului
+function cuLocalStorage(t, initial = {}) {
+  const date = new Map(Object.entries(initial));
+  const fals = {
+    getItem: (k) => (date.has(k) ? date.get(k) : null),
+    setItem: (k, v) => date.set(k, String(v)),
+    removeItem: (k) => date.delete(k),
+  };
+  Object.defineProperty(globalThis, "localStorage", { value: fals, configurable: true, writable: true });
+  t.after(() => {
+    delete globalThis.localStorage;
+    setUnauthorizedHandler(null);
+  });
+  return date;
+}
+
+test("Etapa 11: setToken / getToken folosesc cheia savoro_token; null șterge token-ul", (t) => {
+  const date = cuLocalStorage(t);
+  assert.equal(TOKEN_KEY, "savoro_token");
+  assert.equal(getToken(), null);
+  setToken("a.b.c");
+  assert.equal(date.get("savoro_token"), "a.b.c");
+  assert.equal(getToken(), "a.b.c");
+  setToken(null);
+  assert.equal(date.has("savoro_token"), false);
+  assert.equal(getToken(), null);
+});
+
+test("Etapa 11: fără localStorage (Node, mod privat) getToken întoarce null și setToken nu aruncă", () => {
+  assert.equal(globalThis.localStorage, undefined);
+  assert.equal(getToken(), null);
+  assert.doesNotThrow(() => setToken("x.y.z"));
+});
+
+test("Etapa 11: cu token salvat, fiecare cerere trimite Authorization: Bearer <token>; fără token, antetul lipsește", async (t) => {
+  const date = cuLocalStorage(t, { savoro_token: "tok.en.ul" });
+  const apeluri = fetchInregistrat(raspuns([]));
+  await fetchComenzi();
+  await createComanda({ preparat: "X" }, { cheieIdempotenta: "k-1" });
+  assert.equal(apeluri[0].optiuni.headers.Authorization, "Bearer tok.en.ul");
+  assert.deepEqual(apeluri[1].optiuni.headers, { "Content-Type": "application/json", Authorization: "Bearer tok.en.ul", "Idempotency-Key": "k-1" });
+  date.delete("savoro_token");
+  await fetchMeniu();
+  assert.equal("Authorization" in apeluri[2].optiuni.headers, false);
+});
+
+test("Etapa 11: 401 pe o rută protejată, cu token, apelează ieșirea din cont și aruncă mesajul serverului", async (t) => {
+  cuLocalStorage(t, { savoro_token: "expirat" });
+  let iesiri = 0;
+  setUnauthorizedHandler(() => { iesiri += 1; });
+  globalThis.fetch = async () => raspuns({ error: "Token invalid sau expirat" }, 401);
+  await assert.rejects(fetchComenzi(), { message: "Token invalid sau expirat" });
+  assert.equal(iesiri, 1);
+  globalThis.fetch = async () => raspuns({ error: "Rolul nu poate" }, 403);
+  await assert.rejects(updateComanda(1, { stare: "acceptata" }), { message: "Rolul nu poate" });
+  assert.equal(iesiri, 1, "403 nu scoate din cont");
+});
+
+test("Etapa 11: 401 la /auth/login sau fără token nu apelează ieșirea din cont", async (t) => {
+  const date = cuLocalStorage(t, { savoro_token: "vechi" });
+  let iesiri = 0;
+  setUnauthorizedHandler(() => { iesiri += 1; });
+  globalThis.fetch = async () => raspuns({ error: "Email sau parolă greșită" }, 401);
+  await assert.rejects(login("ana@savoro.local", "gresita"), { message: "Email sau parolă greșită" });
+  date.delete("savoro_token");
+  await assert.rejects(fetchComenzi(), { message: "Email sau parolă greșită" });
+  assert.equal(iesiri, 0);
+});
+
+test("Etapa 11: login, register și fetchMe trimit exact câmpurile din ghid", async () => {
+  const apeluri = fetchInregistrat(raspuns({ token: "t", user: { id: 1 } }));
+  await login("ana@savoro.local", "parola123");
+  await register("Maria", "maria@savoro.local", "secreta123");
+  await fetchMe();
+  assert.deepEqual(apeluri.map((a) => [a.url, a.optiuni.method ?? "GET"]), [
+    ["http://localhost:3001/auth/login", "POST"],
+    ["http://localhost:3001/auth/register", "POST"],
+    ["http://localhost:3001/auth/me", "GET"],
+  ]);
+  assert.deepEqual(JSON.parse(apeluri[0].optiuni.body), { email: "ana@savoro.local", parola: "parola123" });
+  assert.deepEqual(JSON.parse(apeluri[1].optiuni.body), { nume: "Maria", email: "maria@savoro.local", parola: "secreta123" });
 });

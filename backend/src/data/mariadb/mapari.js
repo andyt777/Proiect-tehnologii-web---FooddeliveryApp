@@ -96,6 +96,18 @@ export function mapPreparat(row) {
   };
 }
 
+// Stage 11: an account row (users + its restaurant and courier links) -> the public user; the hash is never part of it
+export function mapUser(row) {
+  return {
+    id: row.id,
+    nume: row.nume,
+    email: row.email,
+    rol: row.rol,
+    restaurant: row.restaurant_slug ? { slug: row.restaurant_slug, nume: row.restaurant_nume } : null,
+    livratorId: row.livrator_id ?? null,
+  };
+}
+
 export function mapLivrator(row) {
   return { id: row.id, nume: row.nume, online: Boolean(row.online), activ: Boolean(row.activ) };
 }

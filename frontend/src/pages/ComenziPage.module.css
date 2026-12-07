@@ -116,3 +116,8 @@
   .hero { display: none !important; } /* doar comenzile se tipăresc */
   .specialaPanel { display: none !important; } /* fără formular */
 }
+
+/* Etapa 11: „Autentificare” și „Cont nou” în locul comenzilor, pentru vizitatori */
+.faraContActiuni { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
+.faraContActiuni :global(.btn-primary),
+.faraContActiuni :global(.btn-secondary) { margin-top: 0; }

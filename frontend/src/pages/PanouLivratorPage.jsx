@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { CircleAlert, Power, RotateCw, X } from "lucide-react";
 import ComandaPanou from "../components/ComandaPanou.jsx";
 import PoartaRol from "../components/PoartaRol.jsx";
+import { useAuth } from "../auth/AuthContext.jsx";
 import TraseuSimulat from "../components/TraseuSimulat.jsx";
 import { patchPasLivrare } from "../actiuniComenzi.js";
 import { fetchLivratori, updateLivrator } from "../api.js";
@@ -35,19 +36,32 @@ function salveazaRefuzate(valoare) {
   }
 }
 
-// Pachetul B: pagina /livrator (rolul demo Livrator). Livratorii sunt demo, traseul e o simulare, fără hartă și fără GPS.
+// Pachetul B: pagina /livrator. Livratorii sunt demo, traseul e o simulare, fără hartă și fără GPS.
+// Etapa 11: livratorul e cel legat de cont (livratori.user_id); serverul trimite doar cursele lui și pe cele libere.
 export default function PanouLivratorPage() {
-  return <PoartaRol rol="livrator" titlu="Cursele livratorului"><PanouLivrator /></PoartaRol>;
+  return <PoartaRol rol="livrator" titlu="Cursele livratorului"><PanouLivratorCont /></PoartaRol>;
 }
 
-function PanouLivrator() {
+function PanouLivratorCont() {
+  const { user } = useAuth();
+  if (user?.livratorId === null || user?.livratorId === undefined) {
+    return (
+      <div className={`wrap ${styles.pagina}`}>
+        <h1 className={styles.titlu}>Cursele livratorului</h1>
+        <div className="empty"><p>Contul nu e legat de un livrator</p><p className="empty-hint">Adminul leagă contul de un livrator în baza de date (livratori.user_id).</p></div>
+      </div>
+    );
+  }
+  return <PanouLivrator key={user.livratorId} livratorId={user.livratorId} />;
+}
+
+function PanouLivrator({ livratorId }) {
   const { noteazaComanda } = useMagazin();
   const { comenzi, incarcare, eroare, acum, reincarca, aplica } = useComenziLive(noteazaComanda);
   const [livratori, setLivratori] = useState([]);
   const [incarcareLivratori, setIncarcareLivratori] = useState(true);
   const [eroareLivratori, setEroareLivratori] = useState(null);
   const [incercariLivratori, setIncercariLivratori] = useState(0);
-  const [alesId, setAlesId] = useState(null);
   const [schimbaOnline, setSchimbaOnline] = useState(false);
   const [inLucru, setInLucru] = useState(null);
   const [eroareActiune, setEroareActiune] = useState(null);
@@ -86,7 +100,7 @@ function PanouLivrator() {
     setIncercariLivratori((n) => n + 1);
   }
 
-  const livrator = livratori.find((l) => acelasiId(l.id, alesId)) ?? livratori[0] ?? null;
+  const livrator = livratori.find((l) => acelasiId(l.id, livratorId)) ?? null; // Etapa 11: livratorul contului
   const active = livrator ? curseLivrator(comenzi, livrator.id) : [];
   const disponibile = livrator ? faraRefuzate(curseDisponibile(comenzi), refuzate, livrator.id) : [];
   const motivAcceptare = motivFaraAcceptare(livrator, active.length);
@@ -94,12 +108,6 @@ function PanouLivrator() {
   const istoric = livrator ? istoricLivrator(comenzi, livrator.id) : [];
   const performanta = livrator ? indicatoriLivrator(comenzi, livrator.id) : null;
   const inactiv = livrator?.activ === false;
-
-  function alegeLivrator(id) {
-    setAlesId(id);
-    setAviz("");
-    setEroareActiune(null);
-  }
 
   async function handleOnline() {
     if (!livrator || schimbaOnline) return;
@@ -288,7 +296,7 @@ function PanouLivrator() {
   return (
     <div className={`wrap ${styles.pagina}`}>
       <h1 ref={titluRef} tabIndex={-1} className={`titlu-focus ${styles.titlu}`}>Cursele livratorului</h1>
-      <p className={styles.intro}>Alege un livrator, intră online și acceptă o cursă. Apoi treci prin pași: spre restaurant, preluată, spre client, livrată. Lista se actualizează singură la 10 secunde.</p>
+      <p className={styles.intro}>Intră online și acceptă o cursă. Apoi treci prin pași: spre restaurant, preluată, spre client, livrată. Lista se actualizează singură la 10 secunde.</p>
       <p className={styles.nota}>Livratorii sunt conturi demo, iar traseul e o simulare pe un plan desenat: nu e o hartă reală și nu folosește GPS.</p>
 
       {incarcareLivratori ? (
@@ -301,20 +309,15 @@ function PanouLivrator() {
             <button type="button" className="btn-primary" onClick={reincarcaLivratori}><RotateCw size={18} aria-hidden="true" />Încearcă din nou</button>
           </div>
         </div>
-      ) : livratori.length === 0 ? (
+      ) : !livrator ? (
         <div className="empty">
-          <p>Niciun livrator demo</p>
-          <p className="empty-hint">Resursa „livratori” din db.json e goală. Adaugă un livrator demo și reîncarcă pagina.</p>
+          <p>Livratorul contului nu mai există</p>
+          <p className="empty-hint">Adminul l-a șters din lista livratorilor. Cere-i să lege contul de alt livrator.</p>
         </div>
       ) : (
         <>
           <div className={styles.bara}>
-            <div className={styles.alegere}>
-              <label htmlFor="panou-livrator">Livratorul</label>
-              <select id="panou-livrator" value={String(livrator.id)} onChange={(e) => alegeLivrator(e.target.value)}>
-                {livratori.map((l) => <option key={l.id} value={String(l.id)}>{l.activ ? l.nume : `${l.nume}, dezactivat`}</option>)}
-              </select>
-            </div>
+            <p className={styles.indiciu}>Livratorul: <strong>{livrator.nume}</strong>{livrator.activ ? "" : ", dezactivat"}</p>
             <button type="button" className={livrator.online ? "btn-secondary" : "btn-primary"} aria-disabled={schimbaOnline || (inactiv && !livrator.online)} aria-describedby={inactiv ? "livrator-inactiv" : undefined} onClick={handleOnline}>
               <Power size={18} aria-hidden="true" />
               {schimbaOnline ? "Se trimite…" : livrator.online ? "Ieși offline" : "Intră online"}

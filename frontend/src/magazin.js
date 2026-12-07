@@ -1,13 +1,15 @@
 // Redesign „Pădure”: starea comună tuturor paginilor (meniul, coșul, favoritele, livrarea aleasă și confirmarea plasării).
 // Până acum stătea în ComenziPage; acum o folosesc și /restaurante/:slug, /cos și /favorite, deci o ține Layout
 // și o dă paginilor prin <Outlet context={...} />. Logica rămâne în funcțiile pure din cos.js și favorite.js.
+// Etapa 11: profilul și favoritele se păstrează pentru fiecare cont (cheile din stocare.js); la ieșirea din cont
+// coșul se golește, iar la schimbarea contului se citesc datele noului utilizator. Rolul nu mai stă aici: vine din cont.
 import { useEffect, useState } from "react"; // useState: datele; useEffect: cererea și salvarea în localStorage
 import { useOutletContext } from "react-router-dom"; // paginile citesc starea dată de Layout
 import { fetchMeniu, fetchRestaurante } from "./api.js"; // GET /meniu și /restaurante, prin singurul fișier cu fetch
 import { adaugaInCos, citesteCos, liniiCos, pastreazaDinMeniu, schimbaCantitate, scoateDinCos } from "./cos.js"; // logica pură a coșului
 import { citesteFavorite, comutaFavorit, pastreazaFavoriteDinMeniu } from "./favorite.js"; // logica pură a favoritelor
 import { citesteProfil } from "./profil.js"; // fluxul complet: contul clientului (nume, telefon, adrese)
-import { citesteRol } from "./rol.js"; // pachetul B: rolul ales în comutatorul demo
+import { cheieUtilizator } from "./stocare.js"; // Etapa 11: cheile localStorage ale fiecărui cont
 import { curataProfiluri } from "./program.js";
 
 const INTERVAL_CEAS_MS = 60000;
@@ -32,20 +34,31 @@ function salveaza(cheie, valoare) { // primește cheia și valoarea (listă sau 
 } // sfârșitul funcției
 
 // Hook-ul folosit o singură dată, în Layout: creează starea și funcțiile care o schimbă
-export function useStareMagazin() { // fără parametri
+export function useStareMagazin(userId = null) { // Etapa 11: id-ul contului curent (null = vizitator)
   const [meniu, setMeniu] = useState([]); // preparatele de la server
   const [incarcareMeniu, setIncarcareMeniu] = useState(true); // true cât așteptăm meniul
   const [eroareMeniu, setEroareMeniu] = useState(null); // mesajul erorii (null = nicio eroare)
   const [reincercari, setReincercari] = useState(0); // crește la „Încearcă din nou”; efectul de încărcare depinde de el
   const [cos, setCos] = useState(() => citesteSalvat("cos", citesteCos)); // liniile coșului: [{ produsId, cantitate }]
-  const [favorite, setFavorite] = useState(() => citesteSalvat("favorite", citesteFavorite)); // id-urile preparatelor favorite
-  const [profil, setProfil] = useState(() => citesteSalvat("profil", citesteProfil)); // fluxul complet: numele, telefonul și adresele salvate
-  const [rol, setRol] = useState(() => citesteSalvat("rol", citesteRol)); // pachetul B: „client”, „restaurant”, „livrator” sau „admin” (demo, nu securitate)
+  const cheieFavorite = cheieUtilizator("favorite", userId); // Etapa 11: „favorite:7” pentru contul 7, „favorite” pentru vizitator
+  const cheieProfil = cheieUtilizator("profil", userId); // la fel pentru profil
+  const [favorite, setFavorite] = useState(() => citesteSalvat(cheieFavorite, citesteFavorite)); // id-urile preparatelor favorite
+  const [profil, setProfil] = useState(() => citesteSalvat(cheieProfil, citesteProfil)); // fluxul complet: numele, telefonul și adresele salvate
+  const [utilizator, setUtilizator] = useState(userId); // contul pentru care sunt încărcate datele de mai sus
   const [livrare, setLivrare] = useState("standard"); // tipul de livrare ales în hero sau în coș (aceeași valoare peste tot)
   const [confirmare, setConfirmare] = useState(null); // ultima plasare reușită, pentru mesajul de jos (null = ascuns)
   const [profiluri, setProfiluri] = useState(() => new Map());
   const [versiuneProfiluri, setVersiuneProfiluri] = useState(0);
   const [ceas, setCeas] = useState(null);
+
+  // Etapa 11: alt cont (sau ieșirea din cont): datele se schimbă chiar în această randare, înainte ca efectele de salvare
+  // să scrie datele vechi peste cheile noului utilizator. La ieșire, coșul se golește (rămâne al browserului doar cât ești în cont).
+  if (utilizator !== userId) {
+    setUtilizator(userId);
+    setFavorite(citesteSalvat(cheieFavorite, citesteFavorite));
+    setProfil(citesteSalvat(cheieProfil, citesteProfil));
+    if (userId === null) setCos([]);
+  }
 
   // Profilurile restaurantelor (program, pauză). O eroare nu oprește magazinul: fără profil, restaurantul e deschis.
   // `ceas` (ms) se actualizează după citire și apoi la fiecare minut, în callback-uri (randarea rămâne pură).
@@ -86,9 +99,8 @@ export function useStareMagazin() { // fără parametri
   }, [reincercari]); // la prima randare și la fiecare reîncercare
 
   useEffect(() => salveaza("cos", cos), [cos]); // coșul se păstrează între vizite
-  useEffect(() => salveaza("favorite", favorite), [favorite]); // la fel favoritele
-  useEffect(() => salveaza("profil", profil), [profil]); // și contul
-  useEffect(() => salveaza("rol", rol), [rol]); // pachetul B: și rolul demo
+  useEffect(() => salveaza(cheieFavorite, favorite), [cheieFavorite, favorite]); // la fel favoritele, sub cheia contului
+  useEffect(() => salveaza(cheieProfil, profil), [cheieProfil, profil]); // și profilul
 
   // Confirmarea dispare singură; o plasare nouă (obiect nou) repornește numărătoarea
   useEffect(() => { // rulează când apare o confirmare nouă
@@ -122,8 +134,6 @@ export function useStareMagazin() { // fără parametri
     comutaFavorit: (id) => setFavorite((prev) => comutaFavorit(prev, id)), // inima de pe card
     profil, // contul: { nume, telefon, adrese, implicita }
     setProfil, // folosit de /cont și de /cos (cu funcțiile pure din profil.js)
-    rol, // pachetul B: rolul demo ales în antet
-    setRol, // schimbarea lui (comutatorul din antet și paginile rolurilor)
     livrare, // tipul de livrare ales
     setLivrare, // schimbarea lui (hero sau coș)
     confirmare, // mesajul de jos după plasare

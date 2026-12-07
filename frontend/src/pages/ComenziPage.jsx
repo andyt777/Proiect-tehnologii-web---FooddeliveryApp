@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"; // useState: comenzile și filtrele; useEffect: cererea și focusul; useRef: focus pe titluri și câmpuri
 import { createPortal } from "react-dom"; // „Anulează” se desenează în regiunea mesajelor din Layout
-import { CircleAlert, RotateCw, Search, X } from "lucide-react"; // iconițele căutării și ale mesajelor de eroare
+import { Link } from "react-router-dom"; // Etapa 11: linkurile spre autentificare și spre panoul rolului
+import { CircleAlert, LogIn, RotateCw, Search, UserPlus, X } from "lucide-react"; // iconițele căutării și ale mesajelor de eroare
 import AlegereLivrare from "../components/AlegereLivrare.jsx"; // „Cum primești comanda”, în hero
 import CategoriiCarduri from "../components/CategoriiCarduri.jsx"; // rândul de categorii
 import CautareGoala from "../components/CautareGoala.jsx"; // starea „niciun rezultat” a căutării
@@ -12,11 +13,13 @@ import PentruTine from "../components/PentruTine.jsx";
 import { ScheletComenzi } from "../components/Schelete.jsx"; // rândurile în așteptare cât se încarcă comenzile
 import UndoToast from "../components/UndoToast.jsx"; // mesajul cu „Anulează”
 import { createComanda, deleteComanda, fetchComenzi, updateComanda } from "../api.js"; // Etapa 6–7: citire, adăugare, modificare și ștergere
+import { useAuth } from "../auth/AuthContext.jsx"; // Etapa 11: contul curent
 import { potrivesteCategoria } from "../categorii.js"; // filtrul de categorie al meniului
 import { normalizeaza, potrivesteCautarea } from "../cautare.js"; // filtrarea după textul căutat
 import { formatComenzi, formatProduse } from "../format.js"; // funcții de formatare a textelor
 import { useMagazin } from "../magazin.js"; // starea comună: meniul, livrarea, regiunea mesajelor
 import { RESTAURANTE_INFO } from "../restaurante.js"; // restaurantele, pentru rândul de carduri
+import { ETICHETE_ROL, rutaPanou } from "../rol.js"; // Etapa 11: panoul altor roluri
 import { comutaLivrata } from "../stari.js"; // fluxul complet: bifa „Livrată” schimbă și starea, plata și istoricul
 import { formatPreparate, formatRestaurante, frazaRezumat, restauranteDinMeniu } from "../rezumat.js"; // textele derivate din date
 import { cuTranzitie } from "../tranzitie.js"; // învelește actualizările de state într-o animație
@@ -25,7 +28,12 @@ import styles from "./ComenziPage.module.css"; // Etapa 8: stilurile paginii (CS
 // Pagina principală („/”). Redesign „Pădure”: hero verde (titlu, căutare, livrare, fotografii care ies din bandă),
 // categorii, restaurante, meniu și „Comenzile tale” (listă + „Comandă specială” + rezumat ca text).
 // Meniul, coșul și favoritele sunt în starea comună (Layout); aici rămân comenzile, căutarea și categoria.
+// Etapa 11: pagina e publică; „Comenzile tale” (lista + „Comandă specială”) apare doar pentru un client autentificat,
+// iar serverul îi dă doar comenzile lui. Vizitatorul vede un îndemn la autentificare, celelalte roluri drumul spre panou.
 export default function ComenziPage() { // pagina principală
+  const { user, verificare } = useAuth(); // contul curent (null = vizitator) și verificarea sesiunii la pornire
+  const esteClient = user?.rol === "client"; // doar clientul are „Comenzile tale” aici
+  const clientId = esteClient ? user.id : null; // cererea comenzilor pornește din nou pentru fiecare client
   const { meniu, incarcareMeniu, eroareMeniu, reincarcaMeniu, livrare, setLivrare, regiuneToast, noteazaComanda, laSchimbariComenzi } = useMagazin(); // starea comună (plus urmărirea comenzilor)
   const [comenzi, setComenzi] = useState([]); // lista de comenzi
   const [incarcareComenzi, setIncarcareComenzi] = useState(true); // true cât timp așteptăm comenzile
@@ -44,10 +52,11 @@ export default function ComenziPage() { // pagina principală
 
   // Etapa 6: comenzile se cer după prima randare (și din nou la fiecare „Încearcă din nou”)
   useEffect(() => { // efect secundar: sincronizăm state-ul cu serverul
+    if (clientId === null) return; // Etapa 11: fără client autentificat nu cerem comenzile (serverul ar răspunde 401)
     let ignore = false; // devine true dacă efectul e anulat
     async function load() { // useEffect nu poate primi direct o funcție async
       try { // cererea poate eșua
-        const date = await fetchComenzi(); // GET /comenzi
+        const date = await fetchComenzi(); // GET /comenzi (cu token-ul clientului)
         if (!ignore) setComenzi(date); // lista de la server
       } catch (err) { // cererea a eșuat
         if (!ignore) setEroareComenzi(err.message); // doar mesajul
@@ -57,15 +66,17 @@ export default function ComenziPage() { // pagina principală
     } // sfârșitul funcției load
     load(); // pornim încărcarea
     return () => { ignore = true; }; // cleanup: un răspuns întârziat nu mai suprascrie state-ul
-  }, [reincercari]); // la prima randare și la fiecare reîncercare
+  }, [reincercari, clientId]); // la prima randare, la fiecare reîncercare și pentru fiecare client
 
   // Fluxul complet: când urmărirea din Layout vede o comandă schimbată (ex. acceptată de restaurant), o înlocuim în listă
   useEffect(() => laSchimbariComenzi((schimbate) => { // abonarea; funcția întoarsă e chiar cleanup-ul (dezabonarea)
     setComenzi((prev) => prev.map((c) => schimbate.find((s) => s.id === c.id) ?? c)); // obiectul nou de la server, pe locul vechi
   }), [laSchimbariComenzi]); // funcția e stabilă: abonarea se face o singură dată
 
-  const loading = incarcareComenzi || incarcareMeniu; // pagina așteaptă comenzile sau meniul
-  const error = eroareComenzi ?? eroareMeniu; // un singur mesaj de eroare pe pagină (un singur data-testid="error")
+  const incarcareProprii = verificare || (esteClient && incarcareComenzi); // Etapa 11: sesiunea se verifică sau comenzile clientului nu au sosit
+  const loading = incarcareProprii || incarcareMeniu; // pagina așteaptă comenzile sau meniul
+  const error = (esteClient ? eroareComenzi : null) ?? eroareMeniu; // un singur mesaj de eroare pe pagină (un singur data-testid="error")
+  const comenziVizibile = esteClient ? comenzi : []; // vizitatorul și celelalte roluri nu au comenzi pe această pagină
 
   // „Încearcă din nou”: comenzile și, dacă a eșuat, meniul, fără reîncărcarea paginii
   function handleReincearca() { // apelată de butonul din mesajul de eroare
@@ -191,8 +202,8 @@ export default function ComenziPage() { // pagina principală
   const textCautat = cautareActiva ? cautare.trim() : ""; // textul afișat în mesaje
   const meniuAfisat = meniu.filter((p) => potrivesteCautarea(p, cautare) && potrivesteCategoria(p, categorieActiva)); // meniul filtrat
   const restauranteAfisate = RESTAURANTE_INFO.filter((r) => meniuAfisat.some((p) => p.restaurant === r.nume)); // restaurantele care au ceva din meniul filtrat
-  const comenziAfisate = comenzi.filter((c) => potrivesteCautarea(c, cautare)); // comenzile filtrate doar de căutare
-  const rezumat = frazaRezumat(comenzi); // „6 comenzi: 3 pe drum, 3 livrate. Total: 331 lei.” (din toată lista)
+  const comenziAfisate = comenziVizibile.filter((c) => potrivesteCautarea(c, cautare)); // comenzile filtrate doar de căutare
+  const rezumat = frazaRezumat(comenziVizibile); // „6 comenzi: 3 pe drum, 3 livrate. Total: 331 lei.” (din toată lista)
   const anuntFiltre = !gata || (!cautareActiva && !categorieActiva) ? "" : `${categorieActiva ? `${categorieActiva}: ` : ""}${formatProduse(meniuAfisat.length)}${cautareActiva ? ` și ${formatComenzi(comenziAfisate.length)} găsite` : ""}`; // anunțul cititoarelor de ecran
 
   return ( // JSX-ul paginii
@@ -245,7 +256,7 @@ export default function ComenziPage() { // pagina principală
             <CategoriiCarduri meniu={meniu} activa={categorieActiva} onAlege={setCategorieActiva} incarcare={incarcareMeniu} />{/* rândul de categorii; depinde doar de meniu */}
             <RestauranteRand restaurante={restauranteAfisate} meniu={meniu} incarcare={incarcareMeniu} />{/* rândul de restaurante */}
             {/* Pachetul C: „Pentru tine” se ascunde cât se caută sau se filtrează, ca rezultatele să rămână primele */}
-            {gata && !cautareActiva && !categorieActiva && <PentruTine comenzi={comenzi} meniu={meniu} />}
+            {gata && !cautareActiva && !categorieActiva && <PentruTine comenzi={comenziVizibile} meniu={meniu} />}
             <Meniu // grila de preparate
               meniu={meniuAfisat} // preparatele care se potrivesc cu căutarea și cu categoria
               totalMeniu={meniu.length} // pentru „2 din 9 preparate”
@@ -255,10 +266,13 @@ export default function ComenziPage() { // pagina principală
               onStergeFiltrele={handleStergeFiltrele} // butonul din starea fără rezultate
               titluRef={meniuTitluRef} // referința către titlu
             />
+            {!esteClient && !verificare ? ( // Etapa 11: vizitator sau alt rol: în locul comenzilor, drumul potrivit
+              <FaraComenzi user={user} titluRef={comenziTitluRef} />
+            ) : (
             <section className={styles.comenzi} aria-labelledby="comenzi" aria-busy={loading}>{/* secțiunea comenzilor */}
               <div className="section-header">{/* titlul secțiunii */}
                 <h2 id="comenzi" className={`titlu-focus ${styles.titluAncora}`} ref={comenziTitluRef} tabIndex={-1}>Comenzile tale</h2>{/* „/#comenzi” duce aici după plasare */}
-                {gata && <span className="section-meta">{cautareActiva ? `${comenziAfisate.length} din ${formatComenzi(comenzi.length)}` : formatComenzi(comenzi.length)}</span>}{/* la căutare: „1 din 6 comenzi” */}
+                {gata && <span className="section-meta">{cautareActiva ? `${comenziAfisate.length} din ${formatComenzi(comenziVizibile.length)}` : formatComenzi(comenziVizibile.length)}</span>}{/* la căutare: „1 din 6 comenzi” */}
               </div>
               {gata && rezumat && <p className={styles.rezumat}>{rezumat}</p>}{/* rezumatul ca o frază, din toată lista */}
               <div className={styles.comenziGrid}>{/* lista în stânga (mai lată), formularul în dreapta; una sub alta pe ecrane înguste */}
@@ -277,7 +291,7 @@ export default function ComenziPage() { // pagina principală
                       <p className="info" role="status" data-testid="loading">Se încarcă comenzile…</p>{/* Etapa 7: data-testid="loading" */}
                       <ScheletComenzi />{/* rânduri în așteptare, doar decor */}
                     </>
-                  ) : cautareActiva && comenziAfisate.length === 0 && comenzi.length > 0 ? ( // căutarea nu a găsit nicio comandă
+                  ) : cautareActiva && comenziAfisate.length === 0 && comenziVizibile.length > 0 ? ( // căutarea nu a găsit nicio comandă
                     <CautareGoala mesaj={`Nicio comandă pentru „${textCautat}”`} onSterge={handleStergeCautarea} />// mesaj + „Șterge căutarea”
                   ) : ( // lista (sau „Nu ai nicio comandă.” dacă e goală)
                     <ComandaList comenzi={comenziAfisate} onToggle={handleToggleLivrata} onDelete={handleDelete} />// lista de comenzi
@@ -289,6 +303,7 @@ export default function ComenziPage() { // pagina principală
                 </section>
               </div>
             </section>
+            )}{/* sfârșitul randării condiționate */}
           </>
         )}{/* sfârșitul celor trei stări */}
       </div>
@@ -297,3 +312,32 @@ export default function ComenziPage() { // pagina principală
     </>
   ); // sfârșitul JSX-ului
 } // sfârșitul componentei
+
+// Etapa 11: secțiunea „Comenzile tale” pentru cine nu e client: vizitatorul e invitat să intre în cont (și se întoarce
+// aici, la comenzi), iar restaurantul, livratorul și adminul primesc drumul spre panoul lor.
+function FaraComenzi({ user, titluRef }) {
+  const panou = rutaPanou(user?.rol);
+  return (
+    <section className={styles.comenzi} aria-labelledby="comenzi">
+      <div className="section-header">
+        <h2 id="comenzi" className={`titlu-focus ${styles.titluAncora}`} ref={titluRef} tabIndex={-1}>Comenzile tale</h2>
+      </div>
+      {user ? (
+        <div className="empty">
+          <p>Contul tău e de {ETICHETE_ROL[user.rol] ?? user.rol}</p>
+          <p className="empty-hint">Comenzile de aici sunt ale clienților. Lucrezi cu comenzile din pagina rolului tău.</p>
+          {panou && <Link to={panou} className="btn-primary">Mergi la pagina {ETICHETE_ROL[user.rol]}</Link>}
+        </div>
+      ) : (
+        <div className="empty">
+          <p>Intră în cont ca să comanzi</p>
+          <p className="empty-hint">Meniul se vede și fără cont. Comenzile tale și „Comandă specială” apar după autentificare, doar pentru tine.</p>
+          <div className={styles.faraContActiuni}>
+            <Link to="/login" state={{ from: { pathname: "/", hash: "#comenzi" } }} className="btn-primary"><LogIn size={18} aria-hidden="true" />Autentificare</Link>
+            <Link to="/register" state={{ from: { pathname: "/", hash: "#comenzi" } }} className="btn-secondary"><UserPlus size={18} aria-hidden="true" />Cont nou</Link>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

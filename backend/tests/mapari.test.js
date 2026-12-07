@@ -4,7 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createApp, mesajCheieStraina } from "../src/app.js";
 import { creeazaStore } from "../src/data/store.js";
-import { laIso, mapComanda, mapPreparat, mapProfil, randComanda, randuriProgram } from "../src/data/mariadb/mapari.js";
+import { laIso, mapComanda, mapPreparat, mapProfil, mapUser, randComanda, randuriProgram } from "../src/data/mariadb/mapari.js";
+import { tokenDemo } from "./helpers.js";
 
 const RAND = {
   id: 7, preparat: "Pizza Diavola × 2", livrata: 1, livrare: "express", categorie_id: 1, categorie_nume: "Pizza",
@@ -58,6 +59,14 @@ test("laIso, mapPreparat, mapProfil și randuriProgram", () => {
   assert.deepEqual(randuriProgram(profil.program), [["luni", "09:00", "22:30"]]);
 });
 
+test("Etapa 11: mapUser întoarce contul cu legăturile lui și fără hash-ul parolei", () => {
+  const rand = { id: 3, nume: "Pizzeria Napoli", email: "restaurant@savoro.local", parola_hash: "$2b$10$x", rol: "restaurant", restaurant_slug: "pizzeria-napoli", restaurant_nume: "Pizzeria Napoli", livrator_id: null };
+  assert.deepEqual(mapUser(rand), { id: 3, nume: "Pizzeria Napoli", email: "restaurant@savoro.local", rol: "restaurant", restaurant: { slug: "pizzeria-napoli", nume: "Pizzeria Napoli" }, livratorId: null });
+  const livrator = mapUser({ ...rand, rol: "livrator", restaurant_slug: null, restaurant_nume: null, livrator_id: 1 });
+  assert.deepEqual([livrator.restaurant, livrator.livratorId], [null, 1]);
+  assert.equal("parola_hash" in mapUser(rand) || "parolaHash" in mapUser(rand), false);
+});
+
 // Un depozit în memorie în care o metodă aruncă eroarea dată (cum ar face mysql2)
 async function aplicatieCuEroare(t, eroare) {
   const store = creeazaStore();
@@ -69,7 +78,7 @@ async function aplicatieCuEroare(t, eroare) {
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const res = await fetch(`http://localhost:${server.address().port}/comenzi`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${tokenDemo("ana")}` },
     body: JSON.stringify({ preparat: "Lab", restaurant: "Pizzeria Napoli", livrare: "standard" }),
   });
   return { status: res.status, body: await res.json() };

@@ -1,0 +1,61 @@
+/* Etapa 11: stilurile comune paginilor /login și /register, în sistemul „Pădure”:
+   o foaie albă centrată pe hârtie, câmpuri ca în /cont, butonul principal verde. */
+
+.pagina { padding-top: 56px; }
+
+.foaie {
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 32px;
+  background: var(--surface);
+  border-radius: var(--r-foaie);
+}
+
+.titlu { font-size: var(--t-31); }
+.intro { margin-top: 8px; color: var(--muted); }
+
+.form { display: flex; flex-direction: column; gap: 16px; margin-top: 24px; }
+.camp { display: flex; flex-direction: column; gap: 6px; }
+.camp label { font-size: var(--t-14); font-weight: 600; }
+.camp input {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px;
+  color: var(--text);
+  background: var(--bg);
+  border: 1.5px solid var(--contur);
+  border-radius: var(--r-camp);
+  transition: border-color 0.15s;
+}
+.camp input:hover { border-color: var(--text); }
+.camp [aria-invalid="true"] { border-color: var(--eroare); box-shadow: 0 0 0 1px var(--eroare); }
+.indiciu { font-size: var(--t-14); color: var(--muted); }
+
+.eroare {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 14px;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--eroare-bg);
+  border-left: 4px solid var(--eroare);
+  border-radius: var(--r-mic);
+}
+.eroare > svg { flex-shrink: 0; margin-top: 2px; color: var(--eroare); }
+
+.trimite { align-self: stretch; justify-content: center; }
+
+.alt { margin-top: 20px; font-size: var(--t-14); color: var(--muted); }
+.alt a { color: var(--link); font-weight: 600; }
+
+.demo { margin-top: 16px; font-size: var(--t-14); color: var(--muted); }
+.demo summary { min-height: 44px; display: flex; align-items: center; font-weight: 600; cursor: pointer; border-radius: var(--r-mic); }
+.demo ul { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.demo li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.demo code { color: var(--text); overflow-wrap: anywhere; }
+
+@media (max-width: 640px) {
+  .pagina { padding-top: 32px; }
+  .foaie { padding: 24px 20px; }
+}
