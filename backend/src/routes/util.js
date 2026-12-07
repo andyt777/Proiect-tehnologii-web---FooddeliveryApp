@@ -2,8 +2,9 @@
 import { cerereGresita, negasit } from "../erori.js";
 import { mesajErori } from "../validation.js";
 
-export function gasesteSau404(colectie, id, mesaj) {
-  const element = colectie.gaseste(id);
+// Etapa 10: depozitele sunt async (memorie sau MariaDB), deci și căutarea
+export async function gasesteSau404(colectie, id, mesaj) {
+  const element = await colectie.gaseste(id);
   if (!element) throw negasit(mesaj);
   return element;
 }

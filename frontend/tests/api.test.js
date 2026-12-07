@@ -3,7 +3,7 @@
 // Sub Node, import.meta.env nu există; api.js folosește `import.meta.env?.VITE_API_URL`, deci cade pe adresa implicită.
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { API_URL, TIMP_MAXIM_MS, createComanda, dispatchComanda, createLivrator, createPreparat, deleteLivrator, deletePreparat, fetchRestaurante, salveazaProfilRestaurant, updatePreparat, createRecenzie, deleteComanda, fetchComanda, fetchComenzi, fetchLivratori, fetchMeniu, fetchRecenzii, request, updateComanda, updateLivrator } from "../src/api.js";
+import { API_URL, TIMP_MAXIM_MS, fetchCategorii, createComanda, dispatchComanda, createLivrator, createPreparat, deleteLivrator, deletePreparat, fetchRestaurante, salveazaProfilRestaurant, updatePreparat, createRecenzie, deleteComanda, fetchComanda, fetchComenzi, fetchLivratori, fetchMeniu, fetchRecenzii, request, updateComanda, updateLivrator } from "../src/api.js";
 
 const fetchOriginal = globalThis.fetch;
 afterEach(() => {
@@ -373,4 +373,12 @@ test("dispatchComanda trimite POST /comenzi/:id/dispatch și aruncă mesajul ser
   assert.deepEqual(cerut, { url: "http://localhost:3001/comenzi/3/dispatch", metoda: "POST" });
   globalThis.fetch = async () => raspuns({ error: "Niciun livrator disponibil acum" }, 409);
   await assert.rejects(dispatchComanda(3), { message: "Niciun livrator disponibil acum" });
+});
+
+test("Etapa 10: fetchCategorii cere GET /categorii și întoarce lista { id, nume }", async () => {
+  const apeluri = fetchInregistrat(raspuns([{ id: 3, nume: "Asian" }, { id: 1, nume: "Pizza" }]));
+  assert.deepEqual(await fetchCategorii(), [{ id: 3, nume: "Asian" }, { id: 1, nume: "Pizza" }]);
+  assert.equal(apeluri[0].url, "http://localhost:3001/categorii");
+  fetchInregistrat(raspuns({ nu: "listă" }));
+  await assert.rejects(fetchCategorii(), /Răspuns neașteptat/);
 });

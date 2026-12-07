@@ -285,7 +285,7 @@ export default function ComenziPage() { // pagina principală
                 </div>
                 <section className={`panel ${styles.specialaPanel}`} aria-labelledby="speciala-titlu">{/* foaia formularului */}
                   <h3 id="speciala-titlu" className={styles.panelTitlu}>Comandă specială</h3>{/* titlul foii */}
-                  <ComandaForm onAdd={handleAdd} blocat={loading} />{/* pagina primește comanda validată și o trimite la server */}
+                  <ComandaForm onSubmit={handleAdd} blocat={loading} />{/* pagina primește comanda validată și o trimite la server */}
                 </section>
               </div>
             </section>

@@ -122,6 +122,12 @@ export function modificareComanda(existenta, schimbari, { acum = new Date(), liv
   const tinta = stareCeruta(cerere, existenta, din);
   let rezultat = {};
 
+  // Etapa 10 (editarea din pagina de detaliu): ce s-a comandat și de unde se schimbă doar cât restaurantul nu a acceptat
+  const schimbaContinutul = ["preparat", "restaurant"].some((camp) => Object.hasOwn(libere, camp) && libere[camp] !== existenta[camp]);
+  if (schimbaContinutul && (din !== "plasata" || tinta !== din)) {
+    throw conflict("Preparatul și restaurantul se pot modifica doar cât comanda e „Plasată”. După acceptare, comanda nu se mai schimbă.");
+  }
+
   if (Object.hasOwn(libere, "livrare") && esteRidicare(existenta) !== (libere.livrare === "ridicare")) {
     if (din !== "plasata" || tinta !== din) throw conflict("Tipul livrării (ridicare sau cu livrator) se schimbă doar cât comanda e „Plasată”.");
     rezultat = { livrareStare: libere.livrare === "ridicare" ? null : "neasignata", livratorId: null };

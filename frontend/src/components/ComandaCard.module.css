@@ -34,6 +34,13 @@
   font-size: var(--t-14); /* text mic */
   color: var(--muted); /* stins */
 }
+/* Etapa 10: eticheta categoriei, lângă restaurant */
+.categorie {
+  padding: 1px 8px;
+  font-size: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+}
 .eta { display: inline-flex; align-items: center; gap: 5px; } /* iconița și textul stării */
 .oprita { color: var(--eroare); font-weight: 600; } /* fluxul complet: anulată / respinsă, cu X și text (nu doar culoarea) */
 .pret { font-size: var(--t-20); } /* prețul, vizibil */

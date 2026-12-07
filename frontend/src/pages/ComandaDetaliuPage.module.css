@@ -120,3 +120,17 @@
 @media print {
   .inapoi { display: none !important; } /* doar comanda */
 }
+
+/* Etapa 10: butoanele Editează / Șterge și formularul de editare */
+.actiuni { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.sterge { color: var(--eroare); }
+.sterge:hover { border-color: var(--eroare); background: var(--eroare-bg); }
+.editare {
+  margin-top: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-camp);
+}
+.editare .subtitlu { margin-top: 0; }
+.renunta { width: 100%; margin-top: 10px; }
+.eroareActiune { margin-top: 8px; color: var(--eroare); font-weight: 600; }

@@ -19,37 +19,37 @@ export function routerRestaurante(store) {
   const router = Router();
   const { restaurante } = store;
 
-  router.get("/", (req, res) => {
-    res.json(restaurante.toate());
+  router.get("/", async (req, res) => {
+    res.json(await restaurante.toate());
   });
 
-  router.get("/:id", (req, res) => {
-    res.json(gasesteSau404(restaurante, parseSlug(req.params.id), NU_EXISTA));
+  router.get("/:id", async (req, res) => {
+    res.json(await gasesteSau404(restaurante, parseSlug(req.params.id), NU_EXISTA));
   });
 
-  router.post("/", (req, res) => {
+  router.post("/", async (req, res) => {
     const date = dateValide(valideazaProfilRestaurant(req.body));
     const id = slugCunoscut(parseSlug(req.body.id));
-    if (restaurante.exista(id)) throw conflict("Restaurantul are deja un profil; folosește PUT /restaurante/:id");
-    res.status(201).json(restaurante.adauga(date, id));
+    if (await restaurante.exista(id)) throw conflict("Restaurantul are deja un profil; folosește PUT /restaurante/:id");
+    res.status(201).json(await restaurante.adauga(date, id));
   });
 
-  router.put("/:id", (req, res) => {
+  router.put("/:id", async (req, res) => {
     const id = parseSlug(req.params.id);
-    gasesteSau404(restaurante, id, NU_EXISTA);
-    res.json(restaurante.inlocuieste(id, dateValide(valideazaProfilRestaurant(req.body))));
+    await gasesteSau404(restaurante, id, NU_EXISTA);
+    res.json(await restaurante.inlocuieste(id, dateValide(valideazaProfilRestaurant(req.body))));
   });
 
-  router.patch("/:id", (req, res) => {
+  router.patch("/:id", async (req, res) => {
     const id = parseSlug(req.params.id);
-    gasesteSau404(restaurante, id, NU_EXISTA);
-    res.json(restaurante.modifica(id, dateValide(valideazaProfilRestaurant(req.body, { partial: true }))));
+    await gasesteSau404(restaurante, id, NU_EXISTA);
+    res.json(await restaurante.modifica(id, dateValide(valideazaProfilRestaurant(req.body, { partial: true }))));
   });
 
-  router.delete("/:id", (req, res) => {
+  router.delete("/:id", async (req, res) => {
     const id = parseSlug(req.params.id);
-    gasesteSau404(restaurante, id, NU_EXISTA);
-    restaurante.sterge(id);
+    await gasesteSau404(restaurante, id, NU_EXISTA);
+    await restaurante.sterge(id);
     res.status(204).end();
   });
 

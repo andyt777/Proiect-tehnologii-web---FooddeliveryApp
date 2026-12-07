@@ -2,5 +2,6 @@
   "resource": "comenzi",
   "title": "preparat",
   "done": "livrata",
-  "sample": { "restaurant": "Pizzeria Napoli", "livrare": "standard" }
+  "sample": { "restaurant": "Pizzeria Napoli", "livrare": "standard" },
+  "categories": "categorii"
 }

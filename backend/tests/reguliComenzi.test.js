@@ -323,3 +323,25 @@ test("tipul livrării (ridicare / cu livrator) se schimbă doar cât comanda e p
   await patch(cerere, c.id, { livrare: "ridicare" }, 409);
   assert.equal((await patch(cerere, c.id, { livrare: "standard" })).livrare, "standard");
 });
+
+test("Etapa 10: preparatul și restaurantul se editează doar cât comanda e plasată (altfel 409)", async (t) => {
+  const { cerere } = await porneste(t);
+  const c = await comandaNoua(cerere);
+  const editata = await patch(cerere, c.id, { preparat: "Pizza Diavola", restaurant: "Pizzeria Napoli", livrare: "express" });
+  assert.equal(editata.preparat, "Pizza Diavola");
+  assert.equal(editata.pret, 48);
+  assert.equal(editata.categorie, "Pizza");
+  const altRestaurant = await patch(cerere, c.id, { preparat: "Burger special", restaurant: "Burger Van" });
+  assert.equal(altRestaurant.categorie, "Burgers");
+  assert.equal(altRestaurant.speciala, true);
+  await patch(cerere, c.id, { stare: "acceptata", timpPreparare: 20, pret: 30 });
+  const refuz = await patch(cerere, c.id, { preparat: "Altceva" }, 409);
+  assert.match(refuz.error, /Plasată/);
+  await patch(cerere, c.id, { restaurant: "Sushi Kyo" }, 409);
+  // aceleași valori (formularul de editare trimite toate câmpurile) nu sunt o schimbare
+  const neschimbata = await patch(cerere, c.id, { preparat: "Burger special", restaurant: "Burger Van", livrare: "standard" });
+  assert.equal(neschimbata.preparat, "Burger special");
+  // nici împreună cu o tranziție
+  const d = await comandaNoua(cerere);
+  await patch(cerere, d.id, { preparat: "Pizza Diavola", stare: "anulata", motiv: "test" }, 409);
+});

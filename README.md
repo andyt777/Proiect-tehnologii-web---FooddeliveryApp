@@ -5,8 +5,8 @@ see which ones are still on the way and mark them as delivered.
 
 ## Data model
 
-Since stage 9 the data is served by our own Express server (`backend/`), kept in memory and seeded
-at every start from `backend/src/data/seed.json` (the former `frontend/db.json`, stages 6–8):
+Since stage 10 the data lives in MariaDB (Docker), seeded by `database/schema.sql` with the same records
+as `backend/src/data/seed.json` (the former `frontend/db.json`, stages 6–8; still used by the in-memory store of the tests):
 `comenzi` holds the orders described below, `meniu` the 9 dishes that can be added to the cart
 (`id` "p1".."p9", `preparat`, `restaurant`, `categorie`, `pret`).
 
@@ -16,8 +16,8 @@ at every start from `backend/src/data/seed.json` (the former `frontend/db.json`,
 | name       | `preparat`             | text         | the ordered dish, required, max 100 chars        |
 | delivered  | `livrata`              | boolean      | toggled from the list, default false             |
 | delivery   | `livrare`              | fixed values | Standard, Express, Pickup (`LIVRARI`)            |
-| category   | `categorie`            | relation     | Pizza, Burgers, Asian (`CATEGORII`)              |
-| user       | (not yet)              | relation     | the customer who placed the order (from week 11) |
+| category   | `categorie`, `categorie_id` | relation | Pizza, Burgers, Asian; stage 10: table `categorii`, name via JOIN, set by the server |
+| user       | `user_id` (DB only)     | relation     | stage 10: the demo user (id 1); real accounts from stage 11 |
 | restaurant | `restaurant`           | text         | extra field, where the order comes from          |
 | price      | `pret`                 | number / null | in lei, positive; `null` only for a special order (price set by the restaurant) |
 | special    | `speciala`             | boolean      | optional, stage 7: true for orders from the "Comandă specială" form |
@@ -32,6 +32,14 @@ Sample data used across all stages:
 `seed.json` adds three more (ramen, 2 × Pizza Diavola, veggie burger), so there are 6 orders.
 
 ## How to run
+
+Needs Docker Desktop (running) for the database. Once, from the repository root:
+
+```
+cp .env.example .env                   # then change the passwords in .env
+cp backend/.env.example backend/.env   # same DB_USER / DB_PASSWORD / DB_NAME / DB_PORT as in .env
+docker compose up -d                   # MariaDB on port 3306; "docker compose ps" shows when it is healthy
+```
 
 Two terminals: the backend keeps running, so it needs its own terminal.
 
@@ -54,10 +62,82 @@ npm run dev
 Then open the address printed in terminal 2 (pages: `/`, `/restaurante/sushi-kyo`, `/cos`, `/favorite`, `/comenzi/1`, `/despre`). Without the backend the page shows an error
 with a "Încearcă din nou" button. `npm test` runs the unit tests in each folder (no server needed: the backend
 tests start the app on a free port themselves). `npm run dev` restarts the backend when a file changes
-(`node --watch`); `npm start` runs it without watching. Every restart brings the data back to `seed.json`.
+(`node --watch`); `npm start` runs it without watching. The data stays in MariaDB between restarts;
+`docker compose down -v` followed by `docker compose up -d` resets it to the seed data.
 
-Optional settings for the backend (see `backend/.env.example`): `PORT` (default 3001) and `CORS_ORIGIN`
-(default `http://localhost:5173`). Node does not read the example file by itself; set them in the shell if needed.
+Backend settings (`backend/.env`, read with `dotenv`; see `backend/.env.example`): `PORT` (default 3001),
+`CORS_ORIGIN` (default `http://localhost:5173`) and the database connection `DB_HOST`, `DB_PORT`, `DB_USER`,
+`DB_PASSWORD`, `DB_NAME`. The server checks the connection (`SELECT 1`) before listening and stops with a clear
+message if MariaDB is not reachable.
+
+## Stage 10: MariaDB and full CRUD
+
+MariaDB runs in Docker. Data lives in tables with primary and foreign keys, every query is parameterized, and
+a JOIN brings the category (and restaurant) name with every order. Editing is done on the detail page, so the
+app now has the full CRUD: add, list, edit, delete.
+
+```
+cp .env.example .env
+cp backend/.env.example backend/.env
+docker compose up -d
+cd backend && npm start
+```
+
+```
+docker-compose.yml           mariadb:11.4, container savoro-db, volume db_data, healthcheck,
+                             database/schema.sql mounted in /docker-entrypoint-initdb.d (first start only)
+.env.example                 DB_ROOT_PASSWORD, DB_NAME, DB_USER, DB_PASSWORD, DB_PORT (for docker compose)
+database/schema.sql          the schema + seed data (SET NAMES utf8mb4 first)
+backend/.env.example         PORT, CORS_ORIGIN, DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME
+backend/src/db.js            the mysql2 connection pool (timezone "Z": ISO dates round-trip exactly)
+backend/src/server.js        import "dotenv/config", SELECT 1 check, createApp({ store: MariaDB store })
+backend/src/data/mariadb/    store.js (one async repository per resource, transactions), mapari.js (row <-> JSON)
+backend/src/data/store.js    the in-memory store, same async interface; used by the tests (no Docker needed)
+backend/src/routes/categorii.js  GET /categorii
+```
+
+Schema (InnoDB, `utf8mb4_unicode_ci`, named foreign keys, an index on every foreign key and on `comenzi.stare`):
+
+| Table | Holds | Keys and rules |
+| ----- | ----- | -------------- |
+| `users` | the demo user (id 1); accounts come in stage 11 | `email` UNIQUE |
+| `categorii` | Pizza, Burgers, Asian | `nume` UNIQUE |
+| `restaurante` | the three restaurants (slug, name) | FK `categorie_id` ON DELETE SET NULL |
+| `profiluri_restaurante`, `program_restaurant` | profile and opening hours (a closed day has no row) | FK to the restaurant / profile ON DELETE CASCADE |
+| `meniu` | the dishes ("p1"...) | FK restaurant CASCADE, FK category SET NULL, UNIQUE (restaurant, dish) |
+| `livratori` | demo couriers | `nume` UNIQUE, BOOLEAN `online` / `activ` |
+| `comenzi` | the orders (tw.json resource) | FK `user_id` CASCADE, FK `categorie_id` SET NULL, FK restaurant, FK courier SET NULL; ENUM `livrare` ('standard','express','ridicare'), ENUM `stare`, `livrare_stare`, payment; BOOLEAN `livrata` |
+| `istoric_comenzi` | the state history of each order | FK `comanda_id` CASCADE |
+| `recenzii` | one review per order | `comanda_id` UNIQUE, CHECK `nota` BETWEEN 1 AND 5 |
+| `chei_idempotenta` | Idempotency-Key of POST /comenzi (SHA-256 of the body) | FK `comanda_id` CASCADE |
+
+- **One JOIN, reused.** `SELECT_COMANDA` (in `backend/src/data/mariadb/store.js`) joins `restaurante` and LEFT JOINs
+  `categorii`; it serves the list, the detail and the answer after every INSERT / UPDATE, so the frontend always gets
+  `categorie` (name) and `categorie_id`. `mapComanda` turns BOOLEAN 0 / 1 into `true` / `false` and DATETIME into ISO text.
+- **No SQL built from client values.** Values always travel as `?`; `INSERT ... SET ?` / `UPDATE ... SET ?` get objects
+  whose keys come from a whitelist in `mapari.js`, never from the request. `/comenzi/1 OR 1=1` is refused (400), and a
+  dish named `x'); DROP TABLE comenzi; --` is saved as plain text.
+- **Ownership.** Every `comenzi` query has `AND c.user_id = ?` with `DEMO_USER_ID = 1` (`routes/comenzi.js`); stage 11
+  replaces it with the id from the token. The only exception is the courier workload used by dispatch (all orders
+  with a courier), which is never sent to a client.
+- **Transactions.** A state change writes `comenzi` and `istoric_comenzi` together (`beginTransaction` / `commit` /
+  `rollback`, the order row locked with `FOR UPDATE`); a new order and its Idempotency-Key too.
+- **Database errors.** A missing foreign key (`ER_NO_REFERENCED_ROW_2`) becomes 400 ("Categoria nu există", ...), a
+  duplicate unique value 409, and an unreachable database 503.
+- **Edit and delete on the detail page.** `ComandaForm` is reused: `onSubmit`, `initial`, `submitLabel` and
+  `resetDupaSalvare` (`onAdd` became `onSubmit`). On `/comenzi/:id`, "Editează" (`data-testid="detail-edit"`) opens the
+  form with the order's values, "Salvează" sends PATCH `{ preparat, restaurant, livrare }` and shows the server's
+  answer, "Renunță" closes it; "Șterge" (`detail-delete`) asks for confirmation, deletes and goes back to `/`. The
+  server allows changing the dish or restaurant only while the order is "Plasată" (409 otherwise, shown in the form).
+  The category is still computed by the server (from the menu or the restaurant), so the form has no category select.
+- **Category on the card.** Each order in the list shows its category name next to the restaurant;
+  `fetchCategorii()` in `api.js` reads `GET /categorii`, and `tw.json` has `"categories": "categorii"`.
+
+Checks: `docker compose exec db mariadb -u savoro -p savoro -t -e "SELECT c.id, c.preparat, c.livrata, c.livrare,
+cat.nume AS categorie_nume FROM comenzi c LEFT JOIN categorii cat ON cat.id = c.categorie_id"` (password from the
+root `.env`) shows the orders with their category names. `npm test` in `backend/` runs on the in-memory store;
+`tests/mariadb.test.js` also runs the CRUD, injection and idempotency checks on the real database when
+`backend/.env` points to a running MariaDB (otherwise those 3 tests are skipped).
 
 ## Stage 9: own backend
 
@@ -678,6 +758,7 @@ empty restaurant, price that is not a positive number, category not in `CATEGORI
 | Claude | React Router pages (layout, detail, about, 404), fetchComanda, CSS Modules split, tests, stage 8 |
 | Claude | „Pădure” redesign: tokens, Gabarito, restaurant / cart / favourites pages, shared state, status steps, helper tests |
 | Claude | Express backend in backend/ (five resources, whitelist validation, CORS, error handler), undo with a new id, backend tests, stage 9 |
+| Claude | MariaDB in Docker, schema, mysql2 repositories with transactions, edit / delete on the detail page, tests, stage 10 |
 
 Details per stage: see the ai-log/ folder.
 
@@ -692,4 +773,5 @@ Details per stage: see the ai-log/ folder.
 - [x] Stage 7: form and validation
 - [x] Stage 8: routing and detail page
 - [x] Stage 9: own backend with Express
-- [ ] Stage 10: MariaDB and full CRUD
+- [x] Stage 10: MariaDB and full CRUD
+- [ ] Stage 11: authentication with JWT

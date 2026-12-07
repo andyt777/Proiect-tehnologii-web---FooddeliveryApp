@@ -1,3 +1,8 @@
+# Dependencies, builds and local secrets (in every folder)
+node_modules
+dist
+.env
+
 # Unelte locale (nu fac parte din proiect)
 .playwright-mcp/
 .superpowers/

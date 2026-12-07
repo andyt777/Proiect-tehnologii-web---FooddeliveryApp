@@ -34,6 +34,7 @@ export default function ComandaCard({ comanda, onToggle, onDelete }) { // destru
         </h3>
         <p className={styles.meta}>{/* detaliile, fără separatoare între ele */}
           <span>{comanda.restaurant}</span>{/* numele restaurantului */}
+          {comanda.categorie && <span className={styles.categorie}>{comanda.categorie}</span>}{/* Etapa 10: categoria, adusă de server prin JOIN */}
           {comanda.livrare === "express" ? ( // singurul tip de livrare cu culoare
             <span className="tag tag-express"><Zap size={13} aria-hidden="true" />{ETICHETE_LIVRARE.express}</span> // „Express”, pe șofran
           ) : ( // standard sau ridicare: text simplu

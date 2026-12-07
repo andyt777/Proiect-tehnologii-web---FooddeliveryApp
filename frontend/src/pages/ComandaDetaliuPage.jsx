@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react"; // useState: comanda, încărcarea și eroarea; useEffect: cererea; useRef: focus pe titlu
-import { Link, useParams } from "react-router-dom"; // Link: drumul înapoi fără reîncărcare; useParams: id-ul din adresă
-import { ArrowLeft, Check, CircleAlert, Utensils, X, Zap } from "lucide-react"; // iconițele paginii
+import { Link, useNavigate, useParams } from "react-router-dom"; // Link: drumul înapoi fără reîncărcare; useParams: id-ul din adresă
+import { ArrowLeft, Check, CircleAlert, Pencil, Trash2, Utensils, X, Zap } from "lucide-react"; // iconițele paginii
 import AnulareComanda from "../components/AnulareComanda.jsx"; // fluxul complet: anularea, cu motiv, confirmată pe loc
+import ComandaForm from "../components/ComandaForm.jsx";
 import RecenzieComanda from "../components/RecenzieComanda.jsx";
 import { dePlata, reducereComanda } from "../cupoane.js";
-import { fetchComanda } from "../api.js"; // GET /comenzi/:id, prin singurul fișier cu fetch
+import { deleteComanda, fetchComanda, updateComanda } from "../api.js"; // GET, PATCH și DELETE /comenzi/:id, prin singurul fișier cu fetch
 import { ICONITE_CATEGORIE } from "../categorii.js"; // iconița categoriei, când comanda nu are fotografie
 import { imagineComanda } from "../imagini.js"; // fotografia preparatului (sau null)
 import { DURATE_LIVRARE, ETICHETE_LIVRARE } from "../livrare.js"; // tipul livrării și timpul estimat
@@ -29,6 +30,9 @@ function DetaliuComanda({ id }) { // conținutul paginii, pentru un singur id
   const [loading, setLoading] = useState(true); // pornește direct cu true: efectul nu apelează setLoading(true)
   const [error, setError] = useState(null); // pornește cu null: efectul nu apelează setError(null)
   const [aviz, setAviz] = useState(""); // fluxul complet: rezultatul anulării („Comanda a fost anulată.”)
+  const [editare, setEditare] = useState(false);
+  const [eroareStergere, setEroareStergere] = useState("");
+  const navigate = useNavigate();
   const titluRef = useRef(null); // titlul comenzii, primește focusul după încărcare
   const focusat = useRef(false); // titlul primește focus o singură dată (nu la fiecare actualizare a comenzii)
 
@@ -70,6 +74,27 @@ function DetaliuComanda({ id }) { // conținutul paginii, pentru un singur id
     setAviz(mesaj); // confirmarea sau motivul pentru care nu s-a putut
   } // sfârșitul funcției
 
+  // Etapa 10: „Modifică” din CRUD. O eroare a serverului (ex. 409 după acceptare) ajunge în formular (form-error).
+  async function handleSalveaza(modificari) {
+    const actualizata = await updateComanda(comanda.id, modificari);
+    noteazaComanda(actualizata);
+    setComanda(actualizata);
+    setEditare(false);
+    setAviz("Modificările au fost salvate.");
+  }
+
+  // Etapa 10: ștergerea, după confirmare; pagina comenzii nu mai există, deci ne întoarcem la listă
+  async function handleSterge() {
+    if (!window.confirm(`Ștergi comanda „${comanda.preparat}”?`)) return;
+    setEroareStergere("");
+    try {
+      await deleteComanda(comanda.id);
+      navigate("/");
+    } catch (err) {
+      setEroareStergere(err.message);
+    }
+  }
+
   return ( // JSX-ul paginii
     <div className={`wrap ${styles.pagina}`}>{/* containerul centrat */}
       <Link to="/#comenzi" className={styles.inapoi}>{/* drumul înapoi la listă, fără reîncărcare */}
@@ -95,13 +120,25 @@ function DetaliuComanda({ id }) { // conținutul paginii, pentru un singur id
         </div>
       )}{/* sfârșitul randării condiționate */}
 
-      {comanda && <Detaliu comanda={comanda} titluRef={titluRef} aviz={aviz} onActualizata={handleActualizata} />}{/* comanda sosită */}
+      {comanda && ( // comanda sosită
+        <Detaliu
+          comanda={comanda}
+          titluRef={titluRef}
+          aviz={aviz}
+          onActualizata={handleActualizata}
+          editare={editare}
+          onEditare={setEditare}
+          onSalveaza={handleSalveaza}
+          onSterge={handleSterge}
+          eroareStergere={eroareStergere}
+        />
+      )}
     </div>
   ); // sfârșitul JSX-ului
 } // sfârșitul componentei
 
 // Comanda propriu-zisă: fotografia mare în stânga, textele în dreapta (una sub alta pe telefon)
-function Detaliu({ comanda: bruta, titluRef, aviz, onActualizata }) { // primește comanda de la server, referința titlului, mesajul anulării și funcția de actualizare
+function Detaliu({ comanda: bruta, titluRef, aviz, onActualizata, editare, onEditare, onSalveaza, onSterge, eroareStergere }) { // primește comanda de la server, referința titlului, mesajul anulării și funcția de actualizare
   const comanda = normalizeazaComanda(bruta); // fluxul complet: toate câmpurile, cu valorile implicite pentru comenzile vechi
   const Iconita = ICONITE_CATEGORIE[comanda.categorie] ?? Utensils; // iconița categoriei (tacâmuri pentru una necunoscută)
   const imagine = comanda.speciala ? null : imagineComanda(comanda); // preparatul cerut special nu are fotografie proprie
@@ -133,6 +170,22 @@ function Detaliu({ comanda: bruta, titluRef, aviz, onActualizata }) { // primeș
         <p className={styles.pret}>{/* prețul, mare */}
           {arePret(comanda) ? <span className="price">{formatLei(comanda.pret)}</span> : <span className="price price-asteptare">Preț la confirmare</span>}{/* fără preț inventat */}
         </p>
+
+        {editare ? (
+          <EditareComanda comanda={bruta} onSalveaza={onSalveaza} onRenunta={() => onEditare(false)} />
+        ) : (
+          <div className={styles.actiuni}>
+            <button type="button" className="btn-secondary" onClick={() => onEditare(true)} data-testid="detail-edit">
+              <Pencil size={16} aria-hidden="true" />
+              Editează
+            </button>
+            <button type="button" className={`btn-secondary ${styles.sterge}`} onClick={onSterge} data-testid="detail-delete">
+              <Trash2 size={16} aria-hidden="true" />
+              Șterge
+            </button>
+          </div>
+        )}
+        {eroareStergere && <p className={styles.eroareActiune} role="alert" data-testid="error">Comanda nu a fost ștearsă: {eroareStergere}</p>}
 
         <h2 id="stare-titlu" className={`titlu-focus ${styles.subtitlu}`} tabIndex={-1}>Stare</h2>{/* titlul pașilor; primește focus după anulare */}
         <ol className={styles.etape} aria-labelledby="stare-titlu">{/* pașii, în ordine */}
@@ -218,6 +271,28 @@ function Detaliu({ comanda: bruta, titluRef, aviz, onActualizata }) { // primeș
     </section>
   ); // sfârșitul JSX-ului
 } // sfârșitul componentei
+
+// Etapa 10: același formular ca la adăugare, pornit cu valorile comenzii. Titlul primește focusul la deschidere,
+// iar „Renunță” închide formularul fără să trimită nimic.
+function EditareComanda({ comanda, onSalveaza, onRenunta }) {
+  const titlu = useRef(null);
+  useEffect(() => {
+    titlu.current?.focus();
+  }, []);
+
+  return (
+    <section className={styles.editare} aria-labelledby="editare-titlu">
+      <h2 id="editare-titlu" className={`titlu-focus ${styles.subtitlu}`} ref={titlu} tabIndex={-1}>Editează comanda</h2>
+      <ComandaForm
+        initial={{ preparat: comanda.preparat, restaurant: comanda.restaurant, livrare: comanda.livrare }}
+        onSubmit={onSalveaza}
+        submitLabel="Salvează"
+        resetDupaSalvare={false}
+      />
+      <button type="button" className={`btn-secondary ${styles.renunta}`} onClick={onRenunta}>Renunță</button>
+    </section>
+  );
+}
 
 // Scheletul paginii: aceeași așezare, forme fără text; aria-hidden, textul „Se încarcă” e mai sus
 function ScheletDetaliu() { // fără props

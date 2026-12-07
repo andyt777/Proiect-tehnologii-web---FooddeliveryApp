@@ -140,3 +140,8 @@ export function createLivrator(livrator) {
 export function deleteLivrator(id) {
   return request(`/livratori/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
+
+// Etapa 10: GET /categorii, lista comună de categorii ({ id, nume }), ordonată după nume
+export function fetchCategorii(timpMaxim) {
+  return cereLista("/categorii", timpMaxim);
+}
