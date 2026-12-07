@@ -55,8 +55,9 @@ test("PREPARAT_MAX e 60", () => {
 // --- tw.json ---
 
 test("tw.json indică resursa, titlul și starea din db.json, iar sample trece validarea", () => {
-  assert.deepEqual(Object.keys(tw).sort(), ["done", "resource", "sample", "title"]);
+  assert.deepEqual(Object.keys(tw).sort(), ["categories", "done", "resource", "sample", "title"]);
   assert.equal(tw.resource, "comenzi");
+  assert.equal(tw.categories, "categorii");
   assert.ok(Array.isArray(db[tw.resource]));
   for (const c of db[tw.resource]) {
     assert.equal(typeof c[tw.title], "string");
