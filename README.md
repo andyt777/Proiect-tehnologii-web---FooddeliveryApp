@@ -753,6 +753,19 @@ that read and change it. Results are printed in the browser console (F12).
 Validation rejects: empty or >100 char dish name, delivery type not in `LIVRARI`,
 empty restaurant, price that is not a positive number, category not in `CATEGORII`.
 
+## Stage 12 checklist
+
+| ID     | Requirement | Where | How to check |
+| ------ | ----------- | ----- | ------------ |
+| S12-R1 | on a clean clone, compose up --build starts all three services | [docker-compose.yml](https://github.com/andyt777/Proiect-tehnologii-web---FooddeliveryApp/blob/c7f2ae4dc3760fd72a4490180603adb78a2f391e/docker-compose.yml), [backend/Dockerfile](https://github.com/andyt777/Proiect-tehnologii-web---FooddeliveryApp/blob/c7f2ae4dc3760fd72a4490180603adb78a2f391e/backend/Dockerfile), [frontend/Dockerfile](https://github.com/andyt777/Proiect-tehnologii-web---FooddeliveryApp/blob/c7f2ae4dc3760fd72a4490180603adb78a2f391e/frontend/Dockerfile) | clone, `cp .env.example .env`, `docker compose up --build` |
+| S12-R2 | app opens on 8080 and login works | [docker-compose.yml#L37](https://github.com/andyt777/Proiect-tehnologii-web---FooddeliveryApp/blob/c7f2ae4dc3760fd72a4490180603adb78a2f391e/docker-compose.yml#L37) (`CORS_ORIGIN`), [#L63](https://github.com/andyt777/Proiect-tehnologii-web---FooddeliveryApp/blob/c7f2ae4dc3760fd72a4490180603adb78a2f391e/docker-compose.yml#L63) (`VITE_API_URL`) | open localhost:8080, log in as ana@savoro.local / parola123 |
+| S12-R3 | refresh on a detail page is not a 404 | [frontend/nginx.conf#L17](https://github.com/andyt777/Proiect-tehnologii-web---FooddeliveryApp/blob/c7f2ae4dc3760fd72a4490180603adb78a2f391e/frontend/nginx.conf#L17) (`try_files`) | refresh /comenzi/1 |
+| S12-R4 | data survives compose down + up | [docker-compose.yml#L20](https://github.com/andyt777/Proiect-tehnologii-web---FooddeliveryApp/blob/c7f2ae4dc3760fd72a4490180603adb78a2f391e/docker-compose.yml#L20), [#L73](https://github.com/andyt777/Proiect-tehnologii-web---FooddeliveryApp/blob/c7f2ae4dc3760fd72a4490180603adb78a2f391e/docker-compose.yml#L73) (`db_data`) | add an order, down, up, check |
+| S12-R5 | .env.example in the repo, .env not | [.env.example](https://github.com/andyt777/Proiect-tehnologii-web---FooddeliveryApp/blob/c7f2ae4dc3760fd72a4490180603adb78a2f391e/.env.example), [.gitignore](https://github.com/andyt777/Proiect-tehnologii-web---FooddeliveryApp/blob/c7f2ae4dc3760fd72a4490180603adb78a2f391e/.gitignore) | repo file list |
+| S12-R6 | package-lock.json committed for both projects | [backend/package-lock.json](https://github.com/andyt777/Proiect-tehnologii-web---FooddeliveryApp/blob/c7f2ae4dc3760fd72a4490180603adb78a2f391e/backend/package-lock.json), [frontend/package-lock.json](https://github.com/andyt777/Proiect-tehnologii-web---FooddeliveryApp/blob/c7f2ae4dc3760fd72a4490180603adb78a2f391e/frontend/package-lock.json) | repo file list |
+| S12-R7 | README Stage 12 section + AI log | [README.md#L34](https://github.com/andyt777/Proiect-tehnologii-web---FooddeliveryApp/blob/c7f2ae4dc3760fd72a4490180603adb78a2f391e/README.md#L34), [ai-log/etapa-12.md](https://github.com/andyt777/Proiect-tehnologii-web---FooddeliveryApp/blob/c7f2ae4dc3760fd72a4490180603adb78a2f391e/ai-log/etapa-12.md) | read |
+| S12-R8 | commit “Stage 12” pushed | [c7f2ae4](https://github.com/andyt777/Proiect-tehnologii-web---FooddeliveryApp/commit/c7f2ae4dc3760fd72a4490180603adb78a2f391e) | commit history |
+
 ## Stage 11 checklist
 
 | ID     | Requirement | Where | How to check |
