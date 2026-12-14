@@ -1,7 +1,9 @@
-# Savoro database for development (MariaDB).
-# Start:  docker compose up -d
-# Stop:   docker compose down
-# Reset:  docker compose down -v (deletes the data; schema.sql runs again on the next start)
+# Savoro: the whole app (MariaDB + Express API + React served by nginx).
+# Start everything: docker compose up --build   (app: http://localhost:8080, API: http://localhost:3001)
+# Stop:             docker compose down          (the data stays in the db_data volume)
+# Reset:            docker compose down -v       (deletes the data; schema.sql runs again on the next start)
+# Development only the database, published on the host for "npm run dev":
+#                   docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db
 services:
   db:
     image: mariadb:11.4
@@ -12,8 +14,7 @@ services:
       MARIADB_DATABASE: ${DB_NAME:-savoro}
       MARIADB_USER: ${DB_USER:-savoro}
       MARIADB_PASSWORD: ${DB_PASSWORD:?seteaza DB_PASSWORD in .env}
-    ports:
-      - "${DB_PORT:-3306}:3306"
+    # no "ports": the database is reached only from the compose network (see docker-compose.dev.yml)
     volumes:
       # the data stays here between restarts
       - db_data:/var/lib/mysql
@@ -25,6 +26,48 @@ services:
       timeout: 5s
       retries: 20
       start_period: 20s
+
+  backend:
+    build: ./backend
+    container_name: savoro-backend
+    restart: unless-stopped
+    environment:
+      PORT: 3001
+      # the browser loads the app from the frontend container's published port
+      CORS_ORIGIN: http://localhost:${FRONTEND_PORT:-8080}
+      DB_HOST: db # the service name is the address inside the compose network
+      DB_PORT: 3306
+      DB_USER: ${DB_USER:-savoro}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_NAME: ${DB_NAME:-savoro}
+      JWT_SECRET: ${JWT_SECRET:?seteaza JWT_SECRET in .env}
+      JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-2h}
+    ports:
+      - "${BACKEND_PORT:-3001}:3001"
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      # busybox wget exists in node:22-alpine; /health answers without the database
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3001/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # the browser makes the requests, so this is the address seen from the computer
+        VITE_API_URL: http://localhost:${BACKEND_PORT:-3001}
+    container_name: savoro-frontend
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
 
 volumes:
   db_data:

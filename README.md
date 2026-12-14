@@ -31,14 +31,47 @@ Sample data used across all stages:
 
 `seed.json` adds three more (ramen, 2 × Pizza Diavola, veggie burger), so there are 6 orders.
 
-## How to run
+## Stage 12: Docker Compose
 
+The whole app runs with one command: nginx serves the built frontend,
+Node runs the API, MariaDB keeps the data.
+
+    cp .env.example .env
+    docker compose up --build
+
+App: http://localhost:8080 · API: http://localhost:3001
+
+- `db` (MariaDB 11.4) is reachable only inside the compose network, as `db`; its data lives in the `db_data` volume,
+  so `docker compose down` + `up` keeps every account and order (`down -v` resets to `database/schema.sql`).
+- `backend` (`backend/Dockerfile`, `node:22-alpine`, `npm ci --omit=dev`, runs as the `node` user) starts only when
+  the database is healthy, and retries the connection 10 times, 3 s apart, before giving up. It has its own
+  healthcheck on `/health`; the frontend waits for it.
+- `frontend` (`frontend/Dockerfile`, two steps): Node builds the files, the final image has only nginx and the
+  `dist` folder (about 76 MB). `VITE_API_URL` is a build argument, `http://localhost:3001`: the React code runs in
+  the browser, which does not know the name `backend`. `frontend/nginx.conf` sends `index.html` for any unknown
+  address (`try_files`), so a refresh on `/comenzi/1` is not a 404; hashed files in `/assets/` are cached for a year,
+  `index.html` never.
+- `.env.example` starts the app as it is (the checker copies it), but its passwords and `JWT_SECRET` are public test
+  values: in a real `.env` change them. A missing secret stops compose with a clear message (`${VAR:?...}`).
+  Ports taken on your computer? Change `FRONTEND_PORT` / `BACKEND_PORT` in `.env`.
+
+| Command | What it does |
+| ------- | ------------ |
+| `docker compose up --build` | builds the images and starts everything |
+| `docker compose ps` | the state of the three services |
+| `docker compose logs -f backend` | follows the backend log |
+| `docker compose down` | stops everything, keeps the data |
+| `docker compose down -v` | stops and deletes the database, so `schema.sql` runs again |
+
+## How to run (development)
+
+Docker is for delivery and the from-scratch test; for writing code use `npm run dev` (instant reload).
 Needs Docker Desktop (running) for the database. Once, from the repository root:
 
 ```
 cp .env.example .env                   # then change the passwords in .env
 cp backend/.env.example backend/.env   # same DB_USER / DB_PASSWORD / DB_NAME / DB_PORT as in .env; set your own JWT_SECRET
-docker compose up -d                   # MariaDB on port 3306; "docker compose ps" shows when it is healthy
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d db   # only MariaDB, on 127.0.0.1:3306
 ```
 
 Two terminals: the backend keeps running, so it needs its own terminal.
@@ -64,13 +97,13 @@ and after login `/comenzi/1`, `/cont`, `/restaurant`, `/livrator`, `/admin`, `/d
 with a "Încearcă din nou" button. `npm test` runs the unit tests in each folder (no server needed: the backend
 tests start the app on a free port themselves). `npm run dev` restarts the backend when a file changes
 (`node --watch`); `npm start` runs it without watching. The data stays in MariaDB between restarts;
-`docker compose down -v` followed by `docker compose up -d` resets it to the seed data.
+`docker compose down -v` followed by the `up -d db` command above resets it to the seed data.
 
 Backend settings (`backend/.env`, read with `dotenv`; see `backend/.env.example`): `PORT` (default 3001),
 `CORS_ORIGIN` (default `http://localhost:5173`), the database connection `DB_HOST`, `DB_PORT`, `DB_USER`,
 `DB_PASSWORD`, `DB_NAME`, and (stage 11) `JWT_SECRET` (at least 32 random characters) and `JWT_EXPIRES_IN` (default `2h`).
-The server refuses to start without a valid `JWT_SECRET`, checks the connection (`SELECT 1`) before listening and stops
-with a clear message if MariaDB is not reachable.
+The server refuses to start without a valid `JWT_SECRET` and checks the connection (`SELECT 1`) before listening;
+since stage 12 it retries 10 times, 3 s apart (`DB_RETRIES` changes the count), then stops with a clear message.
 
 ## Stage 11: authentication
 
@@ -886,4 +919,5 @@ Details per stage: see the ai-log/ folder.
 - [x] Stage 9: own backend with Express
 - [x] Stage 10: MariaDB and full CRUD
 - [x] Stage 11: authentication with JWT
-- [ ] Stage 12: Docker Compose
+- [x] Stage 12: Docker Compose
+- [ ] Stage 13: final presentation

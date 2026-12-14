@@ -15,16 +15,28 @@ if (problemaSecret) {
   process.exit(1);
 }
 
-// Verifică legătura cu baza de date înainte de a primi cereri
-try {
-  await pool.query("SELECT 1");
-  console.log("Conectat la MariaDB");
-} catch (err) {
-  // ECONNREFUSED pe localhost (IPv4 + IPv6) vine ca AggregateError, cu mesajul gol: atunci afișăm codul
-  const motiv = err.message || err.code || err.errors?.map((e) => e.message).join("; ") || String(err);
-  console.error("Nu mă pot conecta la baza de date:", motiv);
+// ECONNREFUSED pe localhost (IPv4 + IPv6) vine ca AggregateError, cu mesajul gol: atunci afișăm codul
+function motivEroare(err) {
+  return err.message || err.code || err.errors?.map((e) => e.message).join("; ") || String(err);
+}
+
+// Etapa 12: în Docker, baza poate avea nevoie de câteva secunde în plus la prima pornire: se reîncearcă
+async function asteaptaDb(incercari = Number(process.env.DB_RETRIES) || 10, pauzaMs = 3000) {
+  for (let i = 1; i <= incercari; i++) {
+    try {
+      await pool.query("SELECT 1");
+      console.log("Conectat la MariaDB");
+      return;
+    } catch (err) {
+      console.log(`Baza de date indisponibilă (${i}/${incercari}): ${motivEroare(err)}`);
+      if (i < incercari) await new Promise((r) => setTimeout(r, pauzaMs));
+    }
+  }
+  console.error("Nu mă pot conecta la baza de date.");
   process.exit(1);
 }
+
+await asteaptaDb();
 
 const app = createApp({ store: creeazaStoreMariaDB(pool) });
 
